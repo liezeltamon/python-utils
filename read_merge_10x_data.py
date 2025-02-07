@@ -9,11 +9,11 @@ import muon as mu
 #os.chdir("../")
 
 # Temporary variables for writing code
-data_dir = os.path.join("data", "cellranger")
-whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
-whitelist_filename = "whitelist.txt"
-#metadata_dir = os.path.join("results", "process_droplets", "metadata")
-#metadata_filename = "metadata.csv"
+#data_dir = os.path.join("data", "cellranger")
+#whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
+#whitelist_filename = "whitelist.txt"
+#metadata_dir = "results/create_metadata/merge_metadata/process_droplets_batch"
+#metadata_filename = "barcode_metadata.csv"
 # %%
 
 def read_merge_10x_data(data_dir: str,
@@ -40,6 +40,7 @@ def read_merge_10x_data(data_dir: str,
     """
 
     run_ids = [id for id in os.listdir(data_dir)]
+    assert len(run_ids) == len(set(run_ids)), "Duplicate run ids or sample runs."
     
     rna_adata_dict = {}
     prot_adata_dict = {}
@@ -63,6 +64,7 @@ def read_merge_10x_data(data_dir: str,
         prot_adata = prot_adata[:,is_not_hto].copy()
         
         # Filter cells based on whitelist
+
         with open(whitelist_path, 'r') as f:
              #barcode_whitelist = f.read().split("\n")
              # Also checks for empty strings unlike above
@@ -73,9 +75,21 @@ def read_merge_10x_data(data_dir: str,
         rna_adata = mdata["rna"]
         is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
         rna_adata = rna_adata[is_in_whitelist,:].copy()
-        
+    
         prot_adata = prot_adata[is_in_whitelist,:].copy()
         
+        # Add metadata
+        
+        raise NotImplementedError("This part of the code needs to be continued.")
+        meta_df = pd.read_csv(os.path.join(metadata_dir, run_id, metadata_filename))
+        # Join current adata.obs with metadata using barcode information
+        rna_adata.obs
+        
+        raise NotImplementedError("Review placement of this code. Also done for merged.")
+        # Check that barcode order same between modalities
+        assert rna_adata.obs.index.equals(prot_adata.obs.index), f"{run_id}: Barcode order differs between modalities."
+        prot_adata.obs = rna_adata.obs
+    
         # Collect adata objects in lists
 
         rna_adata_dict[run_id] = rna_adata
@@ -117,3 +131,4 @@ def read_merge_10x_data(data_dir: str,
     
     return mdata 
         
+# %%
