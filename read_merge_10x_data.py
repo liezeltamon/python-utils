@@ -1,0 +1,119 @@
+#%% Merge 10x CITE-seq data then optionally filter features and return as MuData object
+
+import os
+import scanpy as sc
+import anndata as ad
+import muon as mu
+
+# %%
+#os.chdir("../")
+
+# Temporary variables for writing code
+data_dir = os.path.join("data", "cellranger")
+whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
+whitelist_filename = "whitelist.txt"
+#metadata_dir = os.path.join("results", "process_droplets", "metadata")
+#metadata_filename = "metadata.csv"
+# %%
+
+def read_merge_10x_data(data_dir: str,
+                        whitelist_dir: str, 
+                        whitelist_filename: str,
+                        #metadata_dir: str,
+                        #metadata_filename: str,
+                        filter_genes_min_cells: int = 1
+                        ) -> mu.MuData:
+    """
+    Reads and merges multiple CITE-seq 10x from .h5 files and returns a MuData object. 
+    GEX features can be optionally filtred. Currently expects CITE-seq data but can be made more generic. 
+    Also, can be modified to sample cells and/or features for quick testing.
+    Modify to integrate metadata information.
+
+    Parameters:
+    data_dir (str): Path to directory containing .h5 files.
+    whitelist_dir (str): Path to directory containing whitelist files.
+    whitelist_filename (str): Filename of whitelist files.
+    filter_genes_min_cells (int): Minimum number of cells a gene must be detected in to be retained.
+
+    Returns:
+    muon.MuData: MuData object containing merged anndata objects.
+    """
+
+    run_ids = [id for id in os.listdir(data_dir)]
+    
+    rna_adata_dict = {}
+    prot_adata_dict = {}
+
+    for run_id in run_ids:
+
+        data_path = os.path.join(data_dir, run_id, "raw_feature_bc_matrix.h5")
+        whitelist_path = os.path.join(whitelist_dir, run_id, whitelist_filename)
+        metadata_path = os.path.join(metadata_dir, run_id, metadata_filename)
+        
+        # Create MuData object
+
+        # = sc.read_10x_h5(data_path, gex_only=False)
+        mdata = mu.read_10x_h5(data_path)
+        
+        # Exclude HTO data from Antibody Capture AnnData
+        
+        # Because "'MuData' object does not support item assignment"
+        prot_adata = mdata["prot"]
+        is_not_hto = ~ prot_adata.var["gene_ids"].str.contains("hto", case=False)
+        prot_adata = prot_adata[:,is_not_hto].copy()
+        
+        # Filter cells based on whitelist
+        with open(whitelist_path, 'r') as f:
+             #barcode_whitelist = f.read().split("\n")
+             # Also checks for empty strings unlike above
+             barcode_whitelist = f.read().splitlines()
+
+        barcode_whitelist = [barcode for barcode in barcode_whitelist if barcode != ""]
+        
+        rna_adata = mdata["rna"]
+        is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
+        rna_adata = rna_adata[is_in_whitelist,:].copy()
+        
+        prot_adata = prot_adata[is_in_whitelist,:].copy()
+        
+        # Collect adata objects in lists
+
+        rna_adata_dict[run_id] = rna_adata
+        #rna_adata.obs_names_make_unique()
+        rna_adata.var_names_make_unique()
+        prot_adata_dict[run_id] = prot_adata
+
+    # Concatenate anndata objects
+
+    # Check if features identical across anndata objects
+    
+    rna_var_order_ref = next(iter(rna_adata_dict.values())).var_names
+    prot_var_order_ref = next(iter(prot_adata_dict.values())).var_names
+
+    # Check that all anndata objects have the same features in same order
+    for rna_adata in rna_adata_dict.values():
+        if not rna_var_order_ref.equals(rna_adata.var_names):
+            raise ValueError("RNA features differ between anndata objects.")
+    for prot_adata in prot_adata_dict.values():
+        if not prot_var_order_ref.equals(prot_adata.var_names):
+            raise ValueError("Protein features differ between anndata objects.")
+    
+    rna_adata_merged = ad.concat(rna_adata_dict, join="outer")
+    prot_adata_merged = ad.concat(prot_adata_dict, join="outer")
+
+    # Filter features after concatenating so features not to remove features not detected at all in one sample but is present in others
+     
+    sc.pp.filter_genes(rna_adata_merged, min_cells=filter_genes_min_cells)
+  
+    # Create a new MuData object with final anndata objects
+
+    if rna_adata_merged.obs.index.equals(prot_adata_merged.obs.index):
+            mdata = mu.MuData({
+                "rna": rna_adata_merged,
+                "prot": prot_adata_merged
+            })
+    else:
+         raise ValueError("Modality anndata objects have different barcodes.")
+    
+    return mdata 
+        
