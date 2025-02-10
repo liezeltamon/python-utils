@@ -1,6 +1,8 @@
 #%% Merge 10x CITE-seq data then optionally filter features and return as MuData object
 
 import os
+import warnings
+import pandas as pd
 import scanpy as sc
 import anndata as ad
 import muon as mu
@@ -9,20 +11,20 @@ import muon as mu
 #os.chdir("../")
 
 # Temporary variables for writing code
-#data_dir = os.path.join("data", "cellranger")
-#whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
-#whitelist_filename = "whitelist.txt"
-#metadata_dir = "results/create_metadata/merge_metadata/process_droplets_batch"
-#metadata_filename = "barcode_metadata.csv"
+data_dir = os.path.join("data", "cellranger")
+whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
+whitelist_filename = "whitelist.txt"
+metadata_dir = "results/create_metadata/merge_metadata/process_droplets_batch"
+metadata_filename = "barcode_metadata.csv"
 # %%
 
 def read_merge_10x_data(data_dir: str,
                         whitelist_dir: str, 
                         whitelist_filename: str,
-                        #metadata_dir: str,
-                        #metadata_filename: str,
+                        metadata_dir: str,
+                        metadata_filename: str,
                         filter_genes_min_cells: int = 1
-                        ) -> mu.MuData:
+                        ) -> ad.AnnData:
     """
     Reads and merges multiple CITE-seq 10x from .h5 files and returns a MuData object. 
     GEX features can be optionally filtred. Currently expects CITE-seq data but can be made more generic. 
@@ -78,17 +80,20 @@ def read_merge_10x_data(data_dir: str,
     
         prot_adata = prot_adata[is_in_whitelist,:].copy()
         
-        # Add metadata
+        # Add metadata to rna modality
         
-        raise NotImplementedError("This part of the code needs to be continued.")
         meta_df = pd.read_csv(os.path.join(metadata_dir, run_id, metadata_filename))
-        # Join current adata.obs with metadata using barcode information
-        rna_adata.obs
-        
-        raise NotImplementedError("Review placement of this code. Also done for merged.")
+        # Join current rna.adata.obs with metadata using barcode information
+        obs_order_orig = rna_adata.obs.index
+        rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'}).merge(meta_df, on="Barcode").set_index("Barcode")
+        assert rna_adata.obs.index.equals(obs_order_orig), f"{run_id}: Barcode order changed after joining metadata."
+
+        # Add metadata to protein modality
+
         # Check that barcode order same between modalities
         assert rna_adata.obs.index.equals(prot_adata.obs.index), f"{run_id}: Barcode order differs between modalities."
-        prot_adata.obs = rna_adata.obs
+        # No need to duplicate metadata as it is already added to rna modality
+        #prot_adata.obs = rna_adata.obs
     
         # Collect adata objects in lists
 
@@ -118,17 +123,21 @@ def read_merge_10x_data(data_dir: str,
     # Filter features after concatenating so features not to remove features not detected at all in one sample but is present in others
      
     sc.pp.filter_genes(rna_adata_merged, min_cells=filter_genes_min_cells)
-  
+    warnings.warn("Only filtering rna features not adt/protein ones.", UserWarning)
+
     # Create a new MuData object with final anndata objects
 
     if rna_adata_merged.obs.index.equals(prot_adata_merged.obs.index):
-            mdata = mu.MuData({
-                "rna": rna_adata_merged,
-                "prot": prot_adata_merged
-            })
+            # output = mu.MuData({
+            #     "rna": rna_adata_merged,
+            #     "prot": prot_adata_merged
+            # })
+            output = rna_adata_merged.copy()
+            output.obsm["adt"] = pd.DataFrame(prot_adata_merged.X.copy().toarray(),
+                                              index=prot_adata_merged.obs.index,
+                                              columns=prot_adata_merged.var.index)
     else:
          raise ValueError("Modality anndata objects have different barcodes.")
     
-    return mdata 
+    return output
         
-# %%
