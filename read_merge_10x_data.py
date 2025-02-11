@@ -2,6 +2,7 @@
 
 import os
 import warnings
+import numpy as np
 import pandas as pd
 import scanpy as sc
 import anndata as ad
@@ -11,11 +12,11 @@ import muon as mu
 #os.chdir("../")
 
 # Temporary variables for writing code
-data_dir = os.path.join("data", "cellranger")
-whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
-whitelist_filename = "whitelist.txt"
-metadata_dir = "results/create_metadata/merge_metadata/process_droplets_batch"
-metadata_filename = "barcode_metadata.csv"
+# data_dir = os.path.join("data", "cellranger")
+# whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
+# whitelist_filename = "whitelist.txt"
+# metadata_dir = "results/create_metadata/merge_metadata/process_droplets_batch"
+# metadata_filename = "barcode_metadata.csv"
 # %%
 
 def read_merge_10x_data(data_dir: str,
@@ -58,12 +59,20 @@ def read_merge_10x_data(data_dir: str,
         # = sc.read_10x_h5(data_path, gex_only=False)
         mdata = mu.read_10x_h5(data_path)
         
+        prot_adata = mdata["prot"]
+        rna_adata = mdata["rna"]
+
         # Exclude HTO data from Antibody Capture AnnData
         
         # Because "'MuData' object does not support item assignment"
-        prot_adata = mdata["prot"]
         is_not_hto = ~ prot_adata.var["gene_ids"].str.contains("hto", case=False)
         prot_adata = prot_adata[:,is_not_hto].copy()
+        
+        # Make sure that modalities have the same order and no duplicate indices i.e. barcodes as assumed by downstream code
+         
+        assert rna_adata.obs.index.equals(prot_adata.obs.index), f"{run_id}: Barcode order differs between modalities."
+        assert not prot_adata.obs.index.duplicated().any(), f"{run_id}: Protein modality barcode duplicated."
+        assert not rna_adata.obs.index.duplicated().any(), f"{run_id}: RNA modality barcode duplicated."
         
         # Filter cells based on whitelist
 
@@ -74,34 +83,49 @@ def read_merge_10x_data(data_dir: str,
 
         barcode_whitelist = [barcode for barcode in barcode_whitelist if barcode != ""]
         
-        rna_adata = mdata["rna"]
         is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
         rna_adata = rna_adata[is_in_whitelist,:].copy()
-    
         prot_adata = prot_adata[is_in_whitelist,:].copy()
         
         # Add metadata to rna modality
         
-        meta_df = pd.read_csv(os.path.join(metadata_dir, run_id, metadata_filename))
+        meta_df = pd.read_csv(os.path.join(metadata_dir, run_id, metadata_filename), index_col=None)
+        assert not meta_df["Barcode"].duplicated().any(), f"{run_id}: Metadata have duplicated barcodes."
+
         # Join current rna.adata.obs with metadata using barcode information
         obs_order_orig = rna_adata.obs.index
-        rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'}).merge(meta_df, on="Barcode").set_index("Barcode")
-        assert rna_adata.obs.index.equals(obs_order_orig), f"{run_id}: Barcode order changed after joining metadata."
+        rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'}).merge(meta_df, on="Barcode", how="left")
+        assert np.array_equal(rna_adata.obs["Barcode"].values, obs_order_orig.values), f"{run_id}: Barcode order changed after joining metadata."
 
         # Add metadata to protein modality
 
-        # Check that barcode order same between modalities
+        prot_adata.obs = prot_adata.obs.reset_index().rename(columns={'index': 'Barcode'})
+        prot_adata.obs["seq_run_id"] = run_id
+
+        # Change index to seq_run_id-Barcode to make indexes unique still after concatenating from all seq. runs
+        
+        warnings.warn("Consider modifying the index_unique used as it is currently very long, making sure it is not confusing though.", UserWarning)
+        rna_adata.obs["index_unique"] = rna_adata.obs["seq_run_id"].astype(str) + "-" + rna_adata.obs["Barcode"].astype(str)
+        prot_adata.obs["index_unique"] = prot_adata.obs["seq_run_id"].astype(str) + "-" + prot_adata.obs["Barcode"].astype(str)
+        rna_adata.obs.set_index("index_unique", inplace=True)
+        prot_adata.obs.set_index("index_unique", inplace=True)
+
+        # CHECK AGAIN - Make sure that modalities have the same order and no duplicate indices i.e. barcodes as assumed by downstream code
+         
         assert rna_adata.obs.index.equals(prot_adata.obs.index), f"{run_id}: Barcode order differs between modalities."
-        # No need to duplicate metadata as it is already added to rna modality
-        #prot_adata.obs = rna_adata.obs
-    
-        # Collect adata objects in lists
+        assert not prot_adata.obs.index.duplicated().any(), f"{run_id}: Protein modality barcode duplicated."
+        assert not rna_adata.obs.index.duplicated().any(), f"{run_id}: RNA modality barcode duplicated."
 
-        rna_adata_dict[run_id] = rna_adata
-        #rna_adata.obs_names_make_unique()
+        # Make features unique
+
         rna_adata.var_names_make_unique()
-        prot_adata_dict[run_id] = prot_adata
+        prot_adata.var_names_make_unique()
 
+        # Collect adata objects in lists
+        
+        rna_adata_dict[run_id] = rna_adata
+        prot_adata_dict[run_id] = prot_adata
+        
     # Concatenate anndata objects
 
     # Check if features identical across anndata objects
