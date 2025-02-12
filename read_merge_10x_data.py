@@ -56,8 +56,6 @@ def read_merge_10x_data(data_dir: str,
     for run_id in run_ids:
 
         data_path = os.path.join(data_dir, run_id, "raw_feature_bc_matrix.h5")
-        whitelist_path = os.path.join(whitelist_dir, run_id, whitelist_filename)
-        metadata_path = os.path.join(metadata_dir, run_id, metadata_filename)
         
         # Create MuData object
 
@@ -82,7 +80,8 @@ def read_merge_10x_data(data_dir: str,
         # Filter cells based on whitelist
 
         if whitelist_dir is not None:
-          with open(whitelist_path, 'r') as f:
+
+          with open(os.path.join(whitelist_dir, run_id, whitelist_filename), 'r') as f:
              #barcode_whitelist = f.read().split("\n")
              # Also checks for empty strings unlike above
              barcode_whitelist = f.read().splitlines()
@@ -96,6 +95,7 @@ def read_merge_10x_data(data_dir: str,
         # Add metadata to rna modality
         
         if metadata_dir is not None:
+
           meta_df = pd.read_csv(os.path.join(metadata_dir, run_id, metadata_filename), index_col=None)
           assert not meta_df["Barcode"].duplicated().any(), f"{run_id}: Metadata have duplicated barcodes."
 
