@@ -7,6 +7,7 @@ import pandas as pd
 import scanpy as sc
 import anndata as ad
 import muon as mu
+from typing import Literal, Union, Optional
 
 # %%
 #os.chdir("../")
@@ -20,12 +21,14 @@ import muon as mu
 # %%
 
 def read_merge_10x_data(data_dir: str,
-                        whitelist_dir: str, 
-                        whitelist_filename: str,
-                        metadata_dir: str,
-                        metadata_filename: str,
-                        filter_genes_min_cells: int = 1
-                        ) -> ad.AnnData:
+                        whitelist_dir: Optional[str] = None,
+                        whitelist_filename: Optional[str] = None,
+                        metadata_dir: Optional[str] = None,
+                        metadata_filename: Optional[str] = None,
+                        filter_genes_min_cells: int = 1,
+                        output_type: Literal["anndata", "mudata"] = "anndata",
+                        n_runs: int = None,
+                        ) -> Union[ad.AnnData, mu.MuData]:
     """
     Reads and merges multiple CITE-seq 10x from .h5 files and returns a MuData object. 
     GEX features can be optionally filtred. Currently expects CITE-seq data but can be made more generic. 
@@ -43,6 +46,8 @@ def read_merge_10x_data(data_dir: str,
     """
 
     run_ids = [id for id in os.listdir(data_dir)]
+    if n_runs is not None:
+         run_ids = run_ids[:n_runs]
     assert len(run_ids) == len(set(run_ids)), "Duplicate run ids or sample runs."
     
     rna_adata_dict = {}
@@ -76,26 +81,32 @@ def read_merge_10x_data(data_dir: str,
         
         # Filter cells based on whitelist
 
-        with open(whitelist_path, 'r') as f:
+        if whitelist_dir is not None:
+          with open(whitelist_path, 'r') as f:
              #barcode_whitelist = f.read().split("\n")
              # Also checks for empty strings unlike above
              barcode_whitelist = f.read().splitlines()
 
-        barcode_whitelist = [barcode for barcode in barcode_whitelist if barcode != ""]
+             barcode_whitelist = [barcode for barcode in barcode_whitelist if barcode != ""]
         
-        is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
-        rna_adata = rna_adata[is_in_whitelist,:].copy()
-        prot_adata = prot_adata[is_in_whitelist,:].copy()
-        
+             is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
+             rna_adata = rna_adata[is_in_whitelist,:].copy()
+             prot_adata = prot_adata[is_in_whitelist,:].copy()
+
         # Add metadata to rna modality
         
-        meta_df = pd.read_csv(os.path.join(metadata_dir, run_id, metadata_filename), index_col=None)
-        assert not meta_df["Barcode"].duplicated().any(), f"{run_id}: Metadata have duplicated barcodes."
+        if metadata_dir is not None:
+          meta_df = pd.read_csv(os.path.join(metadata_dir, run_id, metadata_filename), index_col=None)
+          assert not meta_df["Barcode"].duplicated().any(), f"{run_id}: Metadata have duplicated barcodes."
 
-        # Join current rna.adata.obs with metadata using barcode information
-        obs_order_orig = rna_adata.obs.index
-        rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'}).merge(meta_df, on="Barcode", how="left")
-        assert np.array_equal(rna_adata.obs["Barcode"].values, obs_order_orig.values), f"{run_id}: Barcode order changed after joining metadata."
+          # Join current rna.adata.obs with metadata using barcode information
+          obs_order_orig = rna_adata.obs.index
+          rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'}).merge(meta_df, on="Barcode", how="left")
+          assert np.array_equal(rna_adata.obs["Barcode"].values, obs_order_orig.values), f"{run_id}: Barcode order changed after joining metadata."
+
+        else:
+          rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'})
+          rna_adata.obs["seq_run_id"] = run_id
 
         # Add metadata to protein modality
 
@@ -152,14 +163,19 @@ def read_merge_10x_data(data_dir: str,
     # Create a new MuData object with final anndata objects
 
     if rna_adata_merged.obs.index.equals(prot_adata_merged.obs.index):
-            # output = mu.MuData({
-            #     "rna": rna_adata_merged,
-            #     "prot": prot_adata_merged
-            # })
-            output = rna_adata_merged.copy()
-            output.obsm["adt"] = pd.DataFrame(prot_adata_merged.X.copy().toarray(),
-                                              index=prot_adata_merged.obs.index,
-                                              columns=prot_adata_merged.var.index)
+            
+            if output_type == "anndata":
+                 output = rna_adata_merged.copy()
+                 output.obsm["adt"] = pd.DataFrame(prot_adata_merged.X.copy().toarray(),
+                                                   index=prot_adata_merged.obs.index,
+                                                   columns=prot_adata_merged.var.index)
+            
+            elif output_type == "mudata":
+                 output = mu.MuData({
+                      "rna": rna_adata_merged,
+                      "prot": prot_adata_merged
+                      })
+            
     else:
          raise ValueError("Modality anndata objects have different barcodes.")
     
