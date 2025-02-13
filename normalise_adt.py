@@ -3,7 +3,7 @@
 import anndata as ad
 import scanpy as sc
 import numpy as np
-from typing import Literal
+from typing import Literal, List
 
 # os.chdir("..")
 
@@ -25,7 +25,7 @@ import pandas as pd
 def normalise_adt(adata: ad.AnnData,
                   sample_var: str,
                   nmads: int = 5,
-                  method: Literal["clr", "dsb"] = "clr",
+                  methods: List[Literal["clr", "dsb"]] = ["clr"],
                   adata_raw: ad.AnnData = None
                   ) -> ad.AnnData:
                         
@@ -38,7 +38,7 @@ def normalise_adt(adata: ad.AnnData,
     sample_var (str): Variable containing sample information.
     nmads (int): Number of median absolute deviations to consider a cell as an outlier based on QC metrics.
     # For normalisation
-    method (str): Method to normalise ADT data. Options are "clr" and "dsb".
+    methods (List[Literal["clr", "dsb"]]): Normalisation methods to use.
     adata_raw (ad.AnnData): Raw ADT data for DSB normalisation.
     """
 
@@ -68,18 +68,17 @@ def normalise_adt(adata: ad.AnnData,
     # %% Normalise 
     
     adata.layers["counts"] = adata.X.copy()
-    if method == "clr":
+    if "clr" in methods:
         adata.layers["clr"] = mu.prot.pp.clr(adata, inplace = False).X.toarray()
         print("Normalised using CLR.")
-    elif method == "dsb":
+    if "dsb" in methods:
+        adata.X = adata.layers["counts"].copy()
         isotype_controls = [adt_name for adt_name in adata.var_names if "isotype" in adt_name.lower()]
         mu.prot.pp.dsb(adata, adata_raw, isotype_controls=isotype_controls, random_state=26)
         adata.layers["dsb"] = adata.X.copy()
         print("Normalised using DSB.")
-    elif method == "adtnorm":
+    if "adtnorm" in methods:
         # Refer to https://github.com/donnafarberlab/ADTnormPy/blob/main/ADTnormPyExampleUsage.ipynb
         raise ValueError("Need to write code for ADTnorm.")
-    else:
-        raise ValueError("Method not recognised.")
 
     return(adata)
