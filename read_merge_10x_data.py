@@ -81,16 +81,16 @@ def read_merge_10x_data(data_dir: str,
 
         if whitelist_dir is not None:
 
-          with open(os.path.join(whitelist_dir, run_id, whitelist_filename), 'r') as f:
+          with open(os.path.join(whitelist_dir, run_id, whitelist_filename), "r") as f:
              #barcode_whitelist = f.read().split("\n")
              # Also checks for empty strings unlike above
              barcode_whitelist = f.read().splitlines()
 
-             barcode_whitelist = [barcode for barcode in barcode_whitelist if barcode != ""]
+          barcode_whitelist = [barcode for barcode in barcode_whitelist if barcode != ""]
         
-             is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
-             rna_adata = rna_adata[is_in_whitelist,:].copy()
-             prot_adata = prot_adata[is_in_whitelist,:].copy()
+          is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
+          rna_adata = rna_adata[is_in_whitelist,:].copy()
+          prot_adata = prot_adata[is_in_whitelist,:].copy()
 
         # Add metadata to rna modality
         
