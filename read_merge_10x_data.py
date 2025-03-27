@@ -31,7 +31,7 @@ def read_merge_10x_data(data_dir: str,
                         ) -> Union[ad.AnnData, mu.MuData]:
     """
     Reads and merges multiple CITE-seq 10x from .h5 files and returns a MuData object. 
-    GEX features can be optionally filtred. Currently expects CITE-seq data but can be made more generic. 
+    GEX features can be optionally filtered. Currently expects CITE-seq data but can be made more generic. 
     Also, can be modified to sample cells and/or features for quick testing.
     Modify to integrate metadata information.
 
