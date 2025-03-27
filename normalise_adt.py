@@ -1,5 +1,6 @@
 # %% Normalise ADT-seq data from CITE-seq
 
+import warnings
 import anndata as ad
 import scanpy as sc
 import numpy as np
@@ -11,11 +12,19 @@ from typing import Literal, List
 
 from scipy.stats import median_abs_deviation
 
-def is_outlier(adata, metric: str, nmads: int):
-    M = adata.obs[metric]
-    outlier = (M < np.median(M) - nmads * median_abs_deviation(M)) | (
-        np.median(M) + nmads * median_abs_deviation(M) < M
-    )
+def is_outlier(values: List[float], nmads: int, side: str = "both"):
+    median = np.median(values)
+    mad = median_abs_deviation(values)
+    
+    if side == "both":
+        outlier = (values < median - nmads * mad) | (values > median + nmads * mad)
+    elif side == "low":
+        outlier = values < median - nmads * mad
+    elif side == "high":
+        outlier = values > median + nmads * mad
+    else:
+        raise ValueError("is_outlier(): Invalid value for 'side'. Choose from 'both', 'low', or 'high'.")
+    
     return outlier
 
 
@@ -24,13 +33,15 @@ import pandas as pd
 
 def normalise_adt(adata: ad.AnnData,
                   sample_var: str,
+                  filter: bool = True,
                   nmads: int = 5,
-                  methods: List[Literal["clr", "dsb"]] = ["clr"],
+                  side: str = "both",
+                  methods: List[Literal["none", "clr", "dsb"]] = ["clr"],
                   adata_raw: ad.AnnData = None
                   ) -> ad.AnnData:
                         
     """
-    Remove low-quality cells based on ADT QC metrics.
+    (Optional) Remove low-quality cells based on ADT QC metrics.
     Normalise ADT-seq data from CITE-seq using different methods.
 
     adata (ad.AnnData): ADT data.
@@ -46,32 +57,39 @@ def normalise_adt(adata: ad.AnnData,
 
     assert not adata.var_names.duplicated().any(), "Duplicated adt names."
 
-    # Identify and remove low-quality cells
+    # Identify and mark low-quality cells
 
     sc.pp.calculate_qc_metrics(adata, inplace=True, percent_top=None)
 
-    outliers = []
-    for run in np.unique(adata.obs[sample_var]):
-        adata_temp = adata[adata.obs[sample_var] == run].copy()
-        adata_temp.obs["outlier"] = is_outlier(
-            adata_temp, "log1p_total_counts", nmads
-        ) | is_outlier(adata_temp, "log1p_n_genes_by_counts", nmads)
-        outliers.append(adata_temp.obs["outlier"])
-        print(f"{run}: outliers {adata_temp.obs.outlier.value_counts()[True]}")
+    if filter:
+        outliers = []
+        for run in np.unique(adata.obs[sample_var]):
+            adata_temp = adata[adata.obs[sample_var] == run].copy()
+            adata_temp.obs["outlier"] = (
+                is_outlier(adata_temp.obs["log1p_total_counts"], nmads=nmads, side=side) | 
+                is_outlier(adata_temp.obs["log1p_n_genes_by_counts"], nmads=nmads, side=side)
+            )
+            outliers.append(adata_temp.obs["outlier"])
+            print(f"{run}: outliers {adata_temp.obs.outlier.value_counts()[True]}")
 
-    adata.obs["outliers"] = pd.concat(outliers)
-    print(f"Total number of outliers: {adata.obs["outliers"].value_counts()}")
+        adata.obs["outliers"] = pd.concat(outliers)
+        print(f"Total number of outliers: {adata.obs["outliers"].value_counts()}")
 
-    # Remove low-quality cells
-    adata = adata[adata.obs["outliers"] == False]
+        # Remove low-quality cells
+        #adata = adata[adata.obs["outliers"] == False]
 
     # %% Normalise 
     
     adata.layers["counts"] = adata.X.copy()
+    if "none" in methods:
+        print("No normalisation applied.")
     if "clr" in methods:
         adata.layers["clr"] = mu.prot.pp.clr(adata, inplace = False).X.toarray()
         print("Normalised using CLR.")
     if "dsb" in methods:
+        # https://github.com/niaid/dsb/issues/35
+        # https://github.com/scverse/muon/issues/131
+        warnings.warn("This part of the code has to be revisited because there is a reproducibility issue with the python implementation")
         adata.X = adata.layers["counts"].copy()
         isotype_controls = [adt_name for adt_name in adata.var_names if "isotype" in adt_name.lower()]
         mu.prot.pp.dsb(adata, adata_raw, isotype_controls=isotype_controls, random_state=26)
