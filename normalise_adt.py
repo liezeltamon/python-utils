@@ -84,7 +84,9 @@ def normalise_adt(adata: ad.AnnData,
     if "none" in methods:
         print("No normalisation applied.")
     if "clr" in methods:
-        adata.layers["clr"] = mu.prot.pp.clr(adata, inplace = False).X.toarray()
+        adata.layers["clr"] = mu.prot.pp.clr(adata, inplace = False).X
+        if type(adata.layers["clr"]) is not np.ndarray:
+            adata.layers["clr"].toarray()
         print("Normalised using CLR.")
     if "dsb" in methods:
         # https://github.com/niaid/dsb/issues/35
