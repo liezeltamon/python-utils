@@ -77,6 +77,7 @@ def fit_lmm(
 series = series.astype(pd.api.types.CategoricalDtype(categories=cat_order, ordered=is_ordered))
 dummies = pd.get_dummies(series, drop_first=True).astype(int)
 
+# patsy.dmatrix for the closest equivalent to R's model.matrix?
 def encode_as_dummies(
         series: pd.Series, 
         cat_order: list = None,
