@@ -21,7 +21,6 @@ def compute_group_prop(
     df = df[grouping_keys + [counted_key]]
     prop_df = df.groupby(grouping_keys + [counted_key]).size().reset_index(name="count")
     prop_df["prop"] = prop_df.groupby(grouping_keys)["count"].transform(lambda x: x / x.sum())
-    prop_df["counted_id"] = prop_df[counted_key]
     if complete:
         prop_df = prop_df.complete(
             counted_key, *grouping_keys,
@@ -30,5 +29,5 @@ def compute_group_prop(
         prop_df["grouping_id"] = prop_df[grouping_keys].apply(
             lambda row: ".".join(row.values.astype(str)), axis=1
         )
-    assert prop_df["counted_id"].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame"
+    assert prop_df[counted_key].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame"
     return prop_df
