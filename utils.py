@@ -1,8 +1,12 @@
 # General utility functions
 
-import pandas as pd
-import janitor
+# %% Pandas data manipulation functions
 
+import pandas as pd
+#import janitor
+
+#import pandas as pd
+#import janitor
 def compute_group_prop(
     df, grouping_keys, counted_key, complete = True,
 ):
@@ -31,3 +35,27 @@ def compute_group_prop(
         )
     assert prop_df[counted_key].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame"
     return prop_df
+
+#import pandas as pd
+def aggregate_by(df, meta, groupby, aggfunc):
+    """
+    Group df (obs x features) by group(s) in meta and aggregate with aggfunc.
+    """
+    meta = meta.loc[df.index]
+    #combined = pd.concat([meta[groupby], df], axis=1)
+    combined = pd.merge(
+        meta[groupby], df, left_index=True, right_index=True, how="right"
+    )
+    return combined.groupby(groupby).agg(aggfunc)
+
+# %% Calculation functions
+
+import numpy as np
+
+#import numpy as np
+# More robust to outliers than mean
+def tukey_trimean(x):
+    q1 = np.percentile(x, 25)
+    q2 = np.percentile(x, 50)
+    q3 = np.percentile(x, 75)
+    return (q1 + 2*q2 + q3) / 4
