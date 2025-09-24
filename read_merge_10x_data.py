@@ -55,7 +55,7 @@ def read_merge_10x_data(data_dir: str,
 
     for run_id in run_ids:
 
-        data_path = os.path.join(data_dir, run_id, "raw_feature_bc_matrix.h5")
+        data_path = os.path.join(data_dir, run_id, "outs/multi/count/raw_feature_bc_matrix.h5")
         
         # Create MuData object
 
