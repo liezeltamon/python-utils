@@ -28,6 +28,7 @@ def is_outlier(values: List[float], nmads: int, side: str = "both"):
     return outlier
 
 
+import warnings
 import muon as mu
 import pandas as pd
 
@@ -70,7 +71,8 @@ def normalise_adt(adata: ad.AnnData,
                 is_outlier(adata_temp.obs["log1p_n_genes_by_counts"], nmads=nmads, side=side)
             )
             outliers.append(adata_temp.obs["outlier"])
-            print(f"{run}: outliers {adata_temp.obs.outlier.value_counts()[True]}")
+            warnings.warn("Fix display of number of outliers per run")
+            #print(f"{run}: outliers {adata_temp.obs.outlier.value_counts()[True]}")
 
         adata.obs["outliers"] = pd.concat(outliers)
         print(f"Total number of outliers: {adata.obs["outliers"].value_counts()}")
