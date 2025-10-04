@@ -166,9 +166,11 @@ def read_merge_10x_data(data_dir: str,
             
             if output_type == "anndata":
                  output = rna_adata_merged.copy()
-                 output.obsm["adt"] = pd.DataFrame(prot_adata_merged.X.copy().toarray(),
-                                                   index=prot_adata_merged.obs.index,
-                                                   columns=prot_adata_merged.var.index)
+                 output.obsm["adt"] = pd.DataFrame(
+                    prot_adata_merged.X.copy().toarray(),
+                    index=prot_adata_merged.obs.index,
+                    columns=prot_adata_merged.var.index
+                 )
             
             elif output_type == "mudata":
                  output = mu.MuData({
