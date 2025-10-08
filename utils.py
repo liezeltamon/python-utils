@@ -6,7 +6,39 @@ import pandas as pd
 #import janitor
 
 #import pandas as pd
-#import janitor
+def compute_group_prop_complete(
+    df, grouping_keys, counted_key
+):
+    """
+    Calculate proportions of a column in a DataFrame grouped based on grouping keys.
+
+    Parameters:
+        df (pd.DataFrame): Input DataFrame.
+        grouping_keys (list): List of column names to group by.
+        counted_key (str): Column name to use for counting and deriving proportions.
+    Returns:
+        pd.DataFrame: Processed DataFrame with counts and proportions of counted_key per group formed by grouping_keys.
+    """
+
+    counts_df = pd.crosstab(
+        #[df[grouping_keys[0]], df[grouping_keys[1]]],
+        [df[key] for key in grouping_keys],
+        df[counted_key]
+    ).reset_index()
+    prop_df = counts_df.melt(
+        id_vars=grouping_keys,
+        var_name=counted_key,
+        value_name="count"
+    )
+    prop_df["prop"] = (
+        prop_df.groupby(grouping_keys)["count"]
+            .transform(lambda x: x / x.sum())
+    )
+    assert prop_df[counted_key].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame"
+    return prop_df
+
+#import pandas as pd
+#import janitor # Needs janitor for complete unlike compute_group_prop_complete
 def compute_group_prop(
     df, grouping_keys, counted_key, complete = True,
 ):
@@ -17,7 +49,7 @@ def compute_group_prop(
         df (pd.DataFrame): Input DataFrame.
         grouping_keys (list): List of column names to group by.
         counted_key (str): Column name to use for counting and deriving proportions.
-        complete (bool): If True, complete the DataFrame with missing combinations of grouping_keys and label_key.
+        complete (bool): If True, complete the DataFrame with missing combinations of grouping_keys and counted_key.
     Returns:
         pd.DataFrame: Processed DataFrame with counts and proportions of counted_key per group formed by grouping_keys.
     """
