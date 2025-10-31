@@ -9,26 +9,35 @@ import anndata as ad
 import muon as mu
 from typing import Literal, Union, Optional
 
-# %%
-#os.chdir("../")
+# %% Warnings
+# Can be ignored for now but documenting here for future reference
 
-# Temporary variables for writing code
-# data_dir = os.path.join("data", "cellranger")
-# whitelist_dir = os.path.join("results", "process_droplets", "filter", "conventional_default")
-# whitelist_filename = "whitelist.txt"
-# metadata_dir = "results/create_metadata/merge_metadata/process_droplets_batch"
-# metadata_filename = "barcode_metadata.csv"
-# %%
+# Warning 1:
+# "UserWarning: Variable names are not unique. To make them unique, call `.var_names_make_unique`. utils.warn_names_duplicates("var")"
+# Caused by mu.read_10x_h5 when features are not unique in 10x data, variables are made unique later in the code so can be ignored.
 
-def read_merge_10x_data(data_dir: str,
-                        whitelist_dir: Optional[str] = None,
-                        whitelist_filename: Optional[str] = None,
-                        metadata_dir: Optional[str] = None,
-                        metadata_filename: Optional[str] = None,
-                        filter_genes_min_cells: int = 1,
-                        output_type: Literal["anndata", "mudata"] = "anndata",
-                        n_runs: int = None,
-                        ) -> Union[ad.AnnData, mu.MuData]:
+# Warning 2:
+# "FutureWarning: From 0.4 .update() will not pull obs/var columns from individual modalities by default anymore. Set mudata.set_options(pull_on_update=False) to adopt the new behaviour, which will become the default. Use new pull_obs/pull_var and push_obs/push_var methods for more flexibility. self._update_attr("var", axis=0, join_common=join_common)"
+# From 0.4, mudata won't automatically pull obs/var columns from individual modalities to mudata.obs/var
+# Set mudata.set_options(pull_on_update=False) to adopt the new behaviour, but not needed here as mudata is only used for loading 10x multimodal data from h5 and not used a lot downstream.
+
+# Warning 3:
+#prot_adata.obs = prot_adata.obs.reset_index().rename(columns={"index": "Barcode"})
+#ImplicitModificationWarning: Transforming to str index.
+#This happens because AnnData’s obs index is expected to be a string (barcode names). When you reset the index, pandas creates a new integer index, and AnnData converts it back to string behind the scenes.
+
+# %% ----- FUNCTION -----
+
+def read_merge_10x_data(
+        data_dir: str,
+          whitelist_dir: Optional[str] = None,
+          whitelist_filename: Optional[str] = None,
+          metadata_dir: Optional[str] = None,
+          metadata_filename: Optional[str] = None,
+          filter_genes_min_cells: int = 1,
+          output_type: Literal["anndata", "mudata"] = "anndata",
+          n_runs: int = None
+) -> Union[ad.AnnData, mu.MuData]:
     """
     Reads and merges multiple CITE-seq 10x from .h5 files and returns a MuData object. 
     GEX features can be optionally filtered. Currently expects CITE-seq data but can be made more generic. 
@@ -53,7 +62,7 @@ def read_merge_10x_data(data_dir: str,
     rna_adata_dict = {}
     prot_adata_dict = {}
 
-    for run_id in run_ids:
+    for run_id in run_ids[:3]:
 
         data_path = os.path.join(data_dir, run_id, "outs/multi/count/raw_feature_bc_matrix.h5")
         
@@ -62,13 +71,15 @@ def read_merge_10x_data(data_dir: str,
         # = sc.read_10x_h5(data_path, gex_only=False)
         mdata = mu.read_10x_h5(data_path)
         
-        prot_adata = mdata["prot"]
-        rna_adata = mdata["rna"]
+        prot_adata = mdata["prot"].copy()
+        rna_adata = mdata["rna"].copy()
+        del mdata
 
         # Exclude HTO data from Antibody Capture AnnData
         
         # Because "'MuData' object does not support item assignment"
         is_not_hto = ~ prot_adata.var["gene_ids"].str.contains("hto", case=False)
+        assert prot_adata.var["gene_ids"][~is_not_hto].tolist() == ([f"HTO{i+1}" for i in range(8)]), f"{run_id}: Unexpected HTO names"
         prot_adata = prot_adata[:,is_not_hto].copy()
         
         # Make sure that modalities have the same order and no duplicate indices i.e. barcodes as assumed by downstream code
@@ -101,21 +112,20 @@ def read_merge_10x_data(data_dir: str,
 
           # Join current rna.adata.obs with metadata using barcode information
           obs_order_orig = rna_adata.obs.index
-          rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'}).merge(meta_df, on="Barcode", how="left")
+          rna_adata.obs = rna_adata.obs.reset_index().rename(columns={"index": "Barcode"}).merge(meta_df, on="Barcode", how="left")
           assert np.array_equal(rna_adata.obs["Barcode"].values, obs_order_orig.values), f"{run_id}: Barcode order changed after joining metadata."
 
         else:
-          rna_adata.obs = rna_adata.obs.reset_index().rename(columns={'index': 'Barcode'})
+          rna_adata.obs = rna_adata.obs.reset_index().rename(columns={"index": "Barcode"})
           rna_adata.obs["seq_run_id"] = run_id
 
         # Add metadata to protein modality
 
-        prot_adata.obs = prot_adata.obs.reset_index().rename(columns={'index': 'Barcode'})
+        prot_adata.obs = prot_adata.obs.reset_index().rename(columns={"index": "Barcode"})
         prot_adata.obs["seq_run_id"] = run_id
 
         # Change index to seq_run_id-Barcode to make indexes unique still after concatenating from all seq. runs
         
-        warnings.warn("Consider modifying the index_unique used as it is currently very long, making sure it is not confusing though.", UserWarning)
         rna_adata.obs["index_unique"] = rna_adata.obs["seq_run_id"].astype(str) + "-" + rna_adata.obs["Barcode"].astype(str)
         prot_adata.obs["index_unique"] = prot_adata.obs["seq_run_id"].astype(str) + "-" + prot_adata.obs["Barcode"].astype(str)
         rna_adata.obs.set_index("index_unique", inplace=True)
@@ -129,13 +139,14 @@ def read_merge_10x_data(data_dir: str,
 
         # Make features unique
 
+        print(f"{run_id}: Making features unique in respose to earlier warnings when reading 10x data with mu.read_10x_h5()...")
         rna_adata.var_names_make_unique()
         prot_adata.var_names_make_unique()
 
         # Collect adata objects in lists
         
-        rna_adata_dict[run_id] = rna_adata
-        prot_adata_dict[run_id] = prot_adata
+        rna_adata_dict[run_id] = rna_adata.copy()
+        prot_adata_dict[run_id] = prot_adata.copy()
         
     # Concatenate anndata objects
 
@@ -152,13 +163,19 @@ def read_merge_10x_data(data_dir: str,
         if not prot_var_order_ref.equals(prot_adata.var_names):
             raise ValueError("Protein features differ between anndata objects.")
     
-    rna_adata_merged = ad.concat(rna_adata_dict, join="outer")
-    prot_adata_merged = ad.concat(prot_adata_dict, join="outer")
+    rna_adata_merged = ad.concat(
+        rna_adata_dict, axis=0, join="outer", merge="same", uns_merge="same"
+    )
+    prot_adata_merged = ad.concat(
+        prot_adata_dict, axis=0, join="outer", merge="same", uns_merge="same"
+    )
 
-    # Filter features after concatenating so features not to remove features not detected at all in one sample but is present in others
+    # Filter features after concatenating so not to remove features not detected at all in one sample but are present in others
      
     sc.pp.filter_genes(rna_adata_merged, min_cells=filter_genes_min_cells)
-    warnings.warn("Only filtering rna features not adt/protein ones.", UserWarning)
+    warnings.warn(
+        f"Only filtering rna features (present in min_cells={filter_genes_min_cells}) not adt/protein ones.", UserWarning
+    )
 
     # Create a new MuData object with final anndata objects
 
@@ -174,12 +191,12 @@ def read_merge_10x_data(data_dir: str,
             
             elif output_type == "mudata":
                  output = mu.MuData({
-                      "rna": rna_adata_merged,
-                      "prot": prot_adata_merged
-                      })
+                     "rna": rna_adata_merged,
+                     "prot": prot_adata_merged
+                 })
             
     else:
-         raise ValueError("Modality anndata objects have different barcodes.")
+         raise ValueError("Modality anndata objects have different indexes.")
     
     return output
         
