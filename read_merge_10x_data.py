@@ -62,7 +62,7 @@ def read_merge_10x_data(
     rna_adata_dict = {}
     prot_adata_dict = {}
 
-    for run_id in run_ids[:3]:
+    for run_id in run_ids:
 
         data_path = os.path.join(data_dir, run_id, "outs/multi/count/raw_feature_bc_matrix.h5")
         
