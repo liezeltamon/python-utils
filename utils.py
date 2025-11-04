@@ -271,7 +271,8 @@ def categorise_items(assignment_df):
         else:
             # Ambiguous
             labels[idx] = f"z.ambiguous.{idx}"
-            labels_string[idx] = ".".join(label_list)
+            labels_string[idx] = "_".join(label_list)
+            labels[idx] = f"{labels[idx]}.{labels_string[idx]}"
     
     # Construct and return DataFrame
     return pd.DataFrame({
