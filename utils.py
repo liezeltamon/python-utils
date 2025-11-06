@@ -1,7 +1,12 @@
 # General utility functions
 
+import os, re
 import pandas as pd
 import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.mixture import GaussianMixture
+from scipy.stats import gaussian_kde
+from scipy.signal import find_peaks
 
 # %% Pandas data manipulation functions
 
@@ -303,4 +308,114 @@ def categorise_items(assignment_df):
 #assignments = assign_labels(criteria, df)
 #summary = categorise_items(assignments)
 
-# %%
+# %% Functions to identify cutoffs in distributions
+
+#import os, re
+#import numpy as np
+#import pandas as pd
+#import matplotlib.pyplot as plt
+#from sklearn.mixture import GaussianMixture
+#from scipy.stats import gaussian_kde
+#from scipy.signal import find_peaks
+
+# ----- Helpers -----
+
+def _sanitize(name, default="marker"):
+    name = str(name) if name is not None else default
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", name)
+
+# ----- Method 1: GMM -----
+def gmm_cutoff(x):
+    """Compute cutoff using a 2-component Gaussian Mixture."""
+    x = pd.to_numeric(x, errors="coerce").dropna().values.reshape(-1, 1)
+    gmm = GaussianMixture(n_components=2, random_state=0).fit(x)
+    proba = gmm.predict_proba(x)
+    p = np.argsort(x.ravel())
+    x_sorted, prob_sorted = x.ravel()[p], proba[p, 0]
+    cut_idx = np.argmin(np.abs(prob_sorted - 0.5))
+    cutoff = x_sorted[cut_idx]
+    return cutoff, x.ravel(), None  # valleys_info=None for consistent interface
+
+# ----- Method 2: Valley -----
+def valley_cutoff(x):
+    """Compute cutoff as the most relevant valley between peaks."""
+    x = pd.to_numeric(x, errors="coerce").dropna().values
+    xs = np.linspace(np.min(x), np.max(x), 512)
+    kde = gaussian_kde(x)
+    ys = kde(xs)
+
+    peaks, _ = find_peaks(ys)
+    valleys, _ = find_peaks(-ys)
+
+    # ignore edge valleys
+    edge = (xs[-1] - xs[0]) * 0.05
+    valleys = [v for v in valleys if xs[0] + edge < xs[v] < xs[-1] - edge]
+
+    # pick valley between two strongest peaks if possible
+    if len(peaks) >= 2:
+        top2 = np.sort(peaks[np.argsort(ys[peaks])[-2:]])
+        valid_valleys = [v for v in valleys if top2[0] < v < top2[1]]
+        chosen_idx = valid_valleys[np.argmin(ys[valid_valleys])] if valid_valleys else (
+            valleys[np.argmin(ys[valleys])] if valleys else np.nan
+        )
+    else:
+        chosen_idx = valleys[np.argmin(ys[valleys])] if valleys else np.nan
+
+    cutoff = xs[chosen_idx] if not np.isnan(chosen_idx) else np.median(x)
+    return cutoff, x, (xs, ys, valleys)
+
+# ----- Plot -----
+def plot_distribution(x, cutoff, method, valleys_info=None, bins=80,
+                      out_dir=None, basename="marker", dpi=300, show=True):
+    """Plot histogram, KDE, and cutoff. If valleys_info is provided, plot all valleys.
+       If out_dir is given, save PNG to that folder."""
+    xs = np.linspace(np.min(x), np.max(x), 512)
+    plt.figure()
+    plt.hist(x, bins=bins, density=True, alpha=0.3, edgecolor="black", label="data")
+    plt.plot(xs, gaussian_kde(x)(xs), lw=2, color="orange", label="density (KDE)")
+
+    if valleys_info is not None:
+        xs_kde, ys_kde, valleys = valleys_info
+        if valleys:
+            plt.scatter(xs_kde[valleys], ys_kde[valleys], color="purple", s=50, label="all valleys")
+            for v in valleys:
+                plt.axvline(xs_kde[v], color="purple", ls=":", lw=1, alpha=0.5)
+
+    plt.axvline(cutoff, color="r", ls="--", lw=2, label=f"chosen cutoff={cutoff:.2f}")
+    plt.title(f"{method.upper()} split" + (" (valleys shown)" if method == "valley" else ""))
+    plt.xlabel("value"); plt.ylabel("density"); plt.legend()
+
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+        fname = f"{_sanitize(basename)}__{method}.png"
+        plt.savefig(os.path.join(out_dir, fname), bbox_inches="tight", dpi=dpi)
+
+    if show:
+        plt.show()
+    else:
+        plt.close()
+
+    print(f"Chosen cutoff ≈ {cutoff:.3f}")
+
+# ----- Main function -----
+def split_and_plot(series, method="gmm", bins=80, out_dir=None, show=True, dpi=300):
+    """Compute and visualize cutoff using chosen method: 'gmm' or 'valley'."""
+    if method == "gmm":
+        cutoff, x, valleys_info = gmm_cutoff(series)
+    elif method == "valley":
+        cutoff, x, valleys_info = valley_cutoff(series)
+    else:
+        raise ValueError("method must be 'gmm' or 'valley'")
+
+    plot_distribution(
+        x=x,
+        cutoff=cutoff,
+        method=method,
+        valleys_info=valleys_info,
+        bins=bins,
+        out_dir=out_dir,
+        basename=(series.name if hasattr(series, "name") else "marker"),
+        dpi=dpi,
+        show=show,
+    )
+    return cutoff
