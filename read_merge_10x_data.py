@@ -102,6 +102,8 @@ def read_merge_10x_data(
           is_in_whitelist = rna_adata.obs.index.isin(barcode_whitelist)
           rna_adata = rna_adata[is_in_whitelist,:].copy()
           prot_adata = prot_adata[is_in_whitelist,:].copy()
+        else:
+            warnings.warn(f"No whitelist provided, all cells retained for {run_id}.", UserWarning)
 
         # Add metadata to rna modality
         
@@ -117,7 +119,8 @@ def read_merge_10x_data(
 
         else:
           rna_adata.obs = rna_adata.obs.reset_index().rename(columns={"index": "Barcode"})
-          rna_adata.obs["seq_run_id"] = run_id
+        
+        rna_adata.obs["seq_run_id"] = run_id
 
         # Add metadata to protein modality
 
