@@ -10,6 +10,7 @@ from scipy.stats import gaussian_kde
 from scipy.signal import find_peaks
 from functools import reduce
 from typing import Optional, List, Union
+from skbio import DNA
 
 # %% Pandas data manipulation functions
 
@@ -506,3 +507,14 @@ def split_and_plot(series, method="gmm", bins=80, out_dir=None, show=True, dpi=3
         show=show,
     )
     return cutoff
+
+
+# %% Function for biological sequence validation
+
+# from skbio import DNA
+def is_valid_bioseq(seq):
+    try:
+        DNA(str(seq))
+        return True
+    except Exception:
+        return False
