@@ -1,14 +1,14 @@
 # %%
 
 """
-CDR3 Clone Calling Module
+Clone Calling Module
 
-Clusters CDR3 sequences into clones based on length and sequence similarity using Hamming distance.
+Clusters sequences into clones based on length and sequence similarity using Hamming distance.
 Replicates R MRDARCY preprocessing with Python-optimised implementation.
 
 Steps:
-1. Preprocess CDR3s
-   - Uppercase; drop sequences with length ≤ MIN_SEQUENCE_LENGTH (default = 3)
+1. Preprocess sequences
+   - Uppercase; drop sequences with length ≤ min_length (default = 3)
 
 2. Group by exact length
    - Only sequences of the same length are compared/clustered
@@ -26,9 +26,9 @@ Steps:
    - "{length}_{cluster_number}" (cluster numbers are 1-based)
 
 6. Build outputs
-   - Clone × sample frequency table and optional CDR3→clone mapping
+   - Clone × sample frequency table and optional SEQUENCE→clone mapping
 
-Filter CDR3s (uppercase, length > 3) and group sequences by exact length.
+Filter SEQUENCEs (uppercase, length > 3) and group sequences by exact length.
 
 Within each length group, compute pairwise Hamming distances and cluster with DBSCAN on the distance matrix.
 
@@ -41,36 +41,35 @@ Key principles:
 
 Example usage:
     >>> sequences = ["TGTGCCAGC...", "TGTGCCAGC...", ...]
-    >>> clone_map = call_clones_from_cdr3(sequences)
+    >>> clone_map = call_clones_from_seq(sequences)
     >>> 
     >>> samples = ["Sample1", "Sample2", ...]
-    >>> freq_matrix, clones, sample_names = get_clone_frequency_table(sequences, samples)
+    >>> freq_matrix, clones, sample_names = get_clone_frequency_table(sequences, samples, max_distance, min_length)
 """
 
 import numpy as np
-from typing import List, Dict, Tuple
+import pandas as pd
+from typing import List, Dict, Tuple, Union
 from collections import defaultdict
 from sklearn.cluster import DBSCAN
 
-# Configuration constants
-MIN_SEQUENCE_LENGTH = 3
-DEFAULT_MAX_DISTANCE = 1
-
-def _filter_and_normalise_sequences(sequences: List[str]) -> List[str]:
+def _filter_and_normalise_sequences(
+    sequences: List[str], min_length: int = 3
+) -> List[str]:
     """
     Filter sequences by length and normalise to uppercase.
     
     Parameters:
     -----------
     sequences : List[str]
-        Raw CDR3 sequences
+        Raw sequences
         
     Returns:
     --------
     List[str]
         Filtered and normalised sequences
     """
-    return [seq.upper() for seq in sequences if len(seq) > MIN_SEQUENCE_LENGTH]
+    return [seq.upper() for seq in sequences if len(seq) > min_length]
 
 
 def _group_sequences_by_length(sequences: List[str]) -> Dict[int, List[str]]:
@@ -80,7 +79,7 @@ def _group_sequences_by_length(sequences: List[str]) -> Dict[int, List[str]]:
     Parameters:
     -----------
     sequences : List[str]
-        Filtered CDR3 sequences
+        Filtered sequences
         
     Returns:
     --------
@@ -125,7 +124,7 @@ def _calculate_hamming_distance_matrix(sequences: List[str]) -> np.ndarray:
     return distance_matrix
 
 
-def _cluster_sequences_dbscan(distance_matrix: np.ndarray, max_distance: int) -> np.ndarray:
+def _cluster_sequences_dbscan(distance_matrix: np.ndarray, max_distance: float) -> np.ndarray:
     """
     Cluster sequences using DBSCAN on precomputed distances.
     
@@ -150,12 +149,13 @@ def _cluster_sequences_dbscan(distance_matrix: np.ndarray, max_distance: int) ->
     return labels
 
 
-def call_clones_from_cdr3(
-    cdr3_sequences: List[str],
-    max_distance: int = DEFAULT_MAX_DISTANCE
+def call_clones_from_seq(
+    sequences: List[str],
+    max_distance: float = 1,
+    min_length: int = 3
 ) -> Dict[str, str]:
     """
-    Cluster CDR3 sequences into clones using Hamming distance and DBSCAN.
+    Cluster sequences into clones using Hamming distance and DBSCAN.
     
     This function replicates the R MRDARCY workflow:
     1. Filter sequences (length > 3 nucleotides)
@@ -166,25 +166,25 @@ def call_clones_from_cdr3(
     
     Parameters:
     -----------
-    cdr3_sequences : List[str]
-        List of CDR3 nucleotide sequences
+    sequences : List[str]
+        List of nucleotide sequences
     max_distance : int
         Maximum Hamming distance for same clone (default=1)
         
     Returns:
     --------
     Dict[str, str]
-        Mapping of CDR3 sequence → clone ID (format: "{length}_{cluster}")
+        Mapping of sequence → clone ID (format: "{length}_{cluster}")
         
     Example:
     --------
     >>> sequences = ["TGTGCCAGC...", "TGTGCCAGC...", "TGTGCCAGT..."]
-    >>> clones = call_clones_from_cdr3(sequences)
+    >>> clones = call_clones_from_seq(sequences)
     >>> clones["TGTGCCAGC..."]
     "78_1"
     """
     # Step 1: Filter and normalise
-    filtered_sequences = _filter_and_normalise_sequences(cdr3_sequences)
+    filtered_sequences = _filter_and_normalise_sequences(sequences, min_length)
     
     if not filtered_sequences:
         return {}
@@ -213,24 +213,25 @@ def call_clones_from_cdr3(
 
 
 def get_clone_frequency_table(
-    cdr3_sequences: List[str],
+    sequences: List[str],
     sample_ids: List[str],
-    max_distance: int = DEFAULT_MAX_DISTANCE
+    max_distance: float = 1,
+    min_length: int = 3
 ) -> Tuple[np.ndarray, List[str], List[str]]:
     """
     Create frequency table of clones across samples.
     
-    This replicates the R code: mat_CDR3s = table(cluster[all_CDR3s], orig_sample)
+    This replicates the R code: mat_sequences = table(cluster[all_sequences], orig_sample)
     
     The returned matrix shows how many times each clone appears in each sample,
     which is essential for tracking clonal expansion across samples.
     
     Parameters:
     -----------
-    cdr3_sequences : List[str]
-        CDR3 nucleotide sequences
+    sequences : List[str]
+        nucleotide sequences
     sample_ids : List[str]
-        Sample identifiers (must be same length as cdr3_sequences)
+        Sample identifiers (must be same length as sequences)
     max_distance : int
         Maximum Hamming distance for clustering (default=1)
         
@@ -245,7 +246,7 @@ def get_clone_frequency_table(
     --------
     >>> sequences = ["TGTGCCAGC...", "TGTGCCAGC...", "TGTGCCAGT..."]
     >>> samples = ["S1", "S1", "S2"]
-    >>> matrix, clones, sample_names = get_clone_frequency_table(sequences, samples)
+    >>> matrix, clones, sample_names = get_clone_frequency_table(sequences, samples, max_distance, min_length)
     >>> matrix
     array([[2, 0],
            [0, 1]])
@@ -255,20 +256,20 @@ def get_clone_frequency_table(
     ['S1', 'S2']
     """
     # Validate inputs
-    if len(cdr3_sequences) != len(sample_ids):
+    if len(sequences) != len(sample_ids):
         raise ValueError(
-            f"Length mismatch: {len(cdr3_sequences)} sequences "
+            f"Length mismatch: {len(sequences)} sequences "
             f"but {len(sample_ids)} sample IDs"
         )
     
     # Get clone assignments for all sequences
-    clone_assignments = call_clones_from_cdr3(cdr3_sequences, max_distance)
+    clone_assignments = call_clones_from_seq(sequences, max_distance, min_length)
     
     # Build list of (clone, sample) pairs for valid sequences only
     clone_sample_pairs = [
         (clone_assignments[seq.upper()], sample)
-        for seq, sample in zip(cdr3_sequences, sample_ids)
-        if len(seq) > MIN_SEQUENCE_LENGTH
+        for seq, sample in zip(sequences, sample_ids)
+        if len(seq) > min_length
     ]
     
     # Handle empty results
@@ -296,55 +297,59 @@ def get_clone_frequency_table(
     
     return frequency_matrix, unique_clones, unique_samples
 
-def get_cdr3_to_clone_mapping(
-    cdr3_sequences: List[str],
-    max_distance: int = DEFAULT_MAX_DISTANCE,
+def get_seq_to_clone_mapping(
+    sequences: List[str],
+    max_distance: float = 1,
+    min_length: int = 3,
     return_all: bool = False
-) -> np.ndarray:
+) -> Union[np.ndarray, pd.DataFrame]:
     """
-    Get mapping of CDR3 sequences to clone IDs.
+    Get mapping of sequences to clone IDs.
     
     Parameters:
     -----------
-    cdr3_sequences : List[str]
-        CDR3 nucleotide sequences
-    max_distance : int
+    sequences : List[str]
+        nucleotide sequences
+    max_distance : float
         Maximum Hamming distance for clustering (default=1)
+    min_length : int
+        Minimum sequence length (default=3)
     return_all : bool
-        If True, return mapping for ALL input sequences in INPUT ORDER
-        If False (default), return mapping for UNIQUE sequences only (sorted, matches R)
+        If True, return mapping for ALL input sequences in INPUT ORDER as DataFrame
+        If False (default), return mapping for UNIQUE sequences only (sorted, matches R) as array
         
     Returns:
     --------
-    np.ndarray
-        2D array: [[cdr3_sequence, clone_id], ...]
-        - If return_all=False: Shape (n_unique_sequences, 2)
-        - If return_all=True: Shape (n_input_sequences, 2)
+    Union[np.ndarray, pd.DataFrame]
+        - If return_all=False: np.ndarray with shape (n_unique_sequences, 2)
+        - If return_all=True: pd.DataFrame with columns ["sequence", "clone_id"]
     """
     # Get clone assignments for all unique sequences
-    clone_assignments = call_clones_from_cdr3(cdr3_sequences, max_distance)
+    clone_assignments = call_clones_from_seq(sequences, max_distance, min_length)
     
     if not clone_assignments:
+        if return_all:
+            return pd.DataFrame(columns=["sequence", "clone_id"])
         return np.array([]).reshape(0, 2)
     
     if return_all:
         # Return ALL input sequences in INPUT ORDER
         mapping = []
-        for seq in cdr3_sequences:
+        for seq in sequences:
             seq_upper = seq.upper()
-            if len(seq) <= MIN_SEQUENCE_LENGTH:
+            if len(seq) <= min_length:
                 clone_id = "FILTERED"
             else:
                 clone_id = clone_assignments.get(seq_upper, "UNKNOWN")
             mapping.append([seq, clone_id])
-        return np.array(mapping)
+        return pd.DataFrame(mapping, columns=["sequence", "clone_id"])
     
     else:
         # Return UNIQUE sequences only, SORTED (matches R code)
-        unique_cdr3_sequences = sorted(clone_assignments.keys())
+        unique_sequences = sorted(clone_assignments.keys())
         mapping = np.array([
-            [cdr3, clone_assignments[cdr3]]
-            for cdr3 in unique_cdr3_sequences
+            [seq, clone_assignments[seq]]
+            for seq in unique_sequences
         ])
         return mapping
 
@@ -373,7 +378,7 @@ def save_frequency_table(
         
     Example:
     --------
-    >>> matrix, clones, samples = get_clone_frequency_table(seqs, sample_ids)
+    >>> matrix, clones, samples = get_clone_frequency_table(seqs, sample_ids, max_distance, min_length)
     >>> save_frequency_table(matrix, clones, samples, "output.txt")
     Frequency table saved to: output.txt
     """
@@ -397,7 +402,7 @@ def save_mapping(
     output_file: str
 ) -> None:
     """
-    Save CDR3 to clone mapping to file in tab-separated format.
+    Save to clone mapping to file in tab-separated format.
     
     Replicates R's write.table() output format for the mapping file
     created in the original MRDARCY workflow.
@@ -405,26 +410,25 @@ def save_mapping(
     Parameters:
     -----------
     mapping : np.ndarray
-        2D array: [[cdr3_sequence, clone_id], ...]
+        2D array: [[sequence, clone_id], ...]
     output_file : str
-        Output file path (e.g., "cdr3_clone_mapping.txt")
+        Output file path (e.g., "seq_clone_mapping.txt")
         
     Example:
     --------
-    >>> mapping = get_cdr3_to_clone_mapping(sequences)
+    >>> mapping = get_seq_to_clone_mapping(sequences)
     >>> save_mapping(mapping, "mapping.txt")
     Mapping saved to: mapping.txt
     """
     import pandas as pd
     
     # Create DataFrame with descriptive column names
-    dataframe = pd.DataFrame(mapping, columns=["CDR3_Sequence", "Clone_ID"])
+    dataframe = pd.DataFrame(mapping, columns=["Sequence", "Clone_ID"])
     
     # Save in tab-separated format
     dataframe.to_csv(output_file, sep="\t", index=True, header=True)
     
     print(f"Mapping saved to: {output_file}")
-
 
 if __name__ == "__main__":
     import time
@@ -440,22 +444,24 @@ if __name__ == "__main__":
     ]
     
     # Simulate larger dataset for benchmarking
-    cdr3_seqs = example_sequences * 100
+    seqs = example_sequences * 100
     samples = ["Sample1", "Sample1", "Sample2", "Sample3", "Sample3", "Sample3"] * 100
-    
+    max_distance = 1
+    min_length = 3
+
     print("=" * 70)
-    print("CDR3 Clone Calling - Python Optimised Implementation")
+    print("Clone Calling - Python Optimised Implementation")
     print("Replicates R MRDARCY preprocessing workflow")
     print("=" * 70)
     
     # Benchmark: Clone calling
     print(f"\n{'Step 1: Clone Calling':-<70}")
     start_time = time.time()
-    clone_map = call_clones_from_cdr3(cdr3_seqs)
+    clone_map = call_clones_from_seq(seqs)
     elapsed_time = time.time() - start_time
     
     n_unique_clones = len(set(clone_map.values()))
-    print(f"Processed {len(cdr3_seqs)} sequences in {elapsed_time:.3f}s")
+    print(f"Processed {len(seqs)} sequences in {elapsed_time:.3f}s")
     print(f"Identified {n_unique_clones} unique clones")
     
     print("\nExample clone assignments:")
@@ -466,7 +472,7 @@ if __name__ == "__main__":
     # Benchmark: Frequency table
     print(f"\n{'Step 2: Frequency Table':-<70}")
     start_time = time.time()
-    freq_matrix, clones, sample_names = get_clone_frequency_table(cdr3_seqs, samples)
+    freq_matrix, clones, sample_names = get_clone_frequency_table(seqs, samples, max_distance, min_length)
     elapsed_time = time.time() - start_time
     
     print(f"Built frequency table in {elapsed_time:.3f}s")
@@ -474,13 +480,13 @@ if __name__ == "__main__":
     print(f"Total sequence counts: {freq_matrix.sum()}")
     
     # Benchmark: Mapping
-    print(f"\n{'Step 3: CDR3 → Clone Mapping':-<70}")
+    print(f"\n{'Step 3: SEQUENCE → Clone Mapping':-<70}")
     start_time = time.time()
-    mapping = get_cdr3_to_clone_mapping(cdr3_seqs)
+    mapping = get_seq_to_clone_mapping(seqs)
     elapsed_time = time.time() - start_time
     
     print(f"Created mapping in {elapsed_time:.3f}s")
-    print(f"Unique CDR3 sequences: {len(mapping)}")
+    print(f"Unique sequences: {len(mapping)}")
     
     # Clone size statistics
     print(f"\n{'Clone Size Distribution':-<70}")
@@ -490,4 +496,14 @@ if __name__ == "__main__":
     for size, count in zip(unique_sizes, counts):
         percentage = (count / len(unique_sizes)) * 100
         print(f"  {count:3d} clone(s) with {int(size):3d} sequence(s) ({percentage:5.1f}%)")
-    
+
+
+# Using outputs call_clone functions can you create plotting function that would help me visualise the following:
+
+# 1) Clone calling is correct i.e. only sequences within the max_distance are assigned to the same clone. A histogram of pairwise distances within clones vs between clones would be useful.
+# 2) Allow me to map single-cell metadata with clone data
+
+# i want like a graph-based plot where each node could be a sequence or a node could be a pie chart of size depending on how many cells are there then it can show cell metadata
+# connections should be strictly based on max_distance = 1
+
+# Use graph-tool creating efficient and minimal version, simplest as possible then give me example usage so I can test and we can modify from there
