@@ -5,43 +5,50 @@ Clone Visualisation Module
 Tools for inspecting V(D)J clone calling:
 
 1) Distance QC
-   - plot_clone_distance_histograms:
-     Histogram of Hamming distances within clones vs between clones,
-     to check if clone calling agrees with a chosen max_distance cutoff.
+   - plot_distance_distributions:
+       * Computes Hamming distances within clones and between clones
+       * Visualises both as:
+           - left half: violin (distribution)
+           - right half: boxplot (median/IQR) with jittered points
+           - horizontal red line at max_distance
+       * QC goal:
+           - within-clone distances mostly ≤ max_distance
+           - between-clone distances > max_distance
 
 2) Graph-based visualisation (sequence similarity)
    - build_sequence_graph_by_clone:
-        * Vertices = sequences (collapsed identical or per-cell)
-        * Edges    = pairs of sequences with Hamming distance <= max_distance
-        * Hamming distance uses only sequences (clone IDs are not used)
-        * Optional: restrict to top N clones by number of cells
+       * Vertices = sequences (collapsed identical or per-cell)
+       * Edges    = pairs of sequences with Hamming distance ≤ max_distance
+       * Hamming distance uses only sequences (clone IDs are not used)
+       * Optional: restrict to top N clones by number of cells
    - draw_graph_by_clone:
-        * Node colour = clone_id
-        * Node size   = n_cells (collapsed count)
-        * Node label  = clone_id
-        * Legend      = clone colour mapping
+       * Node colour = clone_id
+       * Node size   = n_cells (collapsed count)
+       * Node label  = clone_id
+       * Legend      = clone colour mapping
 
 3) Pie-node visualisation
    - draw_graph_with_pie_nodes:
-        * Uses same graph + node_df
-        * Nodes are drawn as pies (categorical metadata) or coloured circles
-          (numeric metadata) instead of plain dots.
-        * Legend      = metadata category colours (or colourbar for numeric).
+       * Uses same graph + node_df
+       * Nodes are drawn as pies (categorical metadata) or coloured circles
+         (numeric metadata) instead of plain dots.
+       * Legend      = metadata category colours (or colourbar for numeric).
 
 Typical usage:
 
     from clone_vis import (
-        plot_clone_distance_histograms,
+        plot_distance_distributions,
         build_sequence_graph_by_clone,
         draw_graph_by_clone,
         draw_graph_with_pie_nodes,
     )
 
     # df has: sequence_alignment, clone_id, sample_id, ...
-    plot_clone_distance_histograms(
+    plot_distance_distributions(
         df,
         sequence_col="sequence_alignment",
         clone_col="clone_id",
+        max_distance=1,
     )
 
     g, node_df = build_sequence_graph_by_clone(
@@ -67,6 +74,7 @@ Typical usage:
 
 import numpy as np
 import pandas as pd
+import Levenshtein
 from collections import Counter
 from typing import List, Tuple, Optional
 
@@ -77,54 +85,56 @@ from matplotlib.lines import Line2D
 
 from graph_tool.all import Graph, sfdp_layout
 
-
 # ----------------------------------------------------------------------
 # Basic helper
 # ----------------------------------------------------------------------
 
-def hamming_distance(s1: str, s2: str) -> int:
+def single_pair_distance(s1: str, s2: str, metric: str) -> Optional[float]:
     """
-    Plain Hamming distance between two equal-length strings.
-
-    IMPORTANT:
-    - Purely sequence-based.
-    - Does NOT use clone IDs or metadata.
+    Calculates distance for a single pair based on the metric.
+    Returns None if distance > max_distance (or if Hamming fails length check).
     """
-    assert len(s1) == len(s2), "Sequences must have the same length"
-    return sum(c1 != c2 for c1, c2 in zip(s1, s2))
-
+    if metric == "hamming":
+        if len(s1) != len(s2):
+        #    raise ValueError("Hamming distance requires equal-length strings.")
+            # The downstream functions rely on skipping pairs with mismatched lengths.
+            return None
+        return float(sum(c1 != c2 for c1, c2 in zip(s1, s2)))
+        
+    elif metric == "levenshtein":
+        # Use Levenshtein library for fast single-pair calculation
+        return float(Levenshtein.distance(s1, s2))
+        
+    else:
+        raise ValueError(f"Unknown metric: {metric}.")
 
 # ----------------------------------------------------------------------
 # 1) Distance QC: within-clone vs between-clone histograms
 # ----------------------------------------------------------------------
 
-def plot_clone_distance_histograms(
+def plot_distance_distributions(
     df: pd.DataFrame,
     sequence_col: str = "sequence_alignment",
     clone_col: str = "clone_id",
     max_between_pairs: int = 20000,
-    bins: int = 40,
+    max_distance: int = 1,
+    metric: str = "hamming",
     out_path: Optional[str] = None,
 ) -> None:
     """
-    Plot histograms of Hamming distances:
+    QC plot for Hamming distance distributions:
         - within clones
         - between clones
 
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Must contain sequence_col and clone_col.
-    sequence_col : str
-        Column with aligned sequences (strings).
-    clone_col : str
-        Column with clone IDs.
-    max_between_pairs : int
-        Maximum number of between-clone pairs to sample (for speed).
-    bins : int
-        Number of bins for histograms.
-    out_path : str or None
-        If None, shows plot; if path, saves to file.
+    For clone-calling sanity check:
+      - You want WITHIN-clone distances mostly <= max_distance
+      - You want BETWEEN-clone distances > max_distance
+
+    Visual style (per group):
+        - left half: violin (distribution)
+        - right half: boxplot (median/IQR)
+        - jittered points over the box side
+        - horizontal line at y = max_distance
     """
 
     # Clean up and ensure string
@@ -147,7 +157,7 @@ def plot_clone_distance_histograms(
                 s1, s2 = seqs[i], seqs[j]
                 if len(s1) != len(s2):
                     continue
-                d = hamming_distance(s1, s2)
+                d = single_pair_distance(s1, s2, metric=metric)
                 within_dists.append(d)
 
     within_dists = np.array(within_dists, dtype=float)
@@ -155,7 +165,6 @@ def plot_clone_distance_histograms(
     # ---------------------------------------------------------------
     # Between-clone distances (sampled)
     # ---------------------------------------------------------------
-    # Take one representative sequence per clone (first occurrence)
     rep_df = df.drop_duplicates(subset=[clone_col])
     rep_seqs = rep_df[sequence_col].tolist()
     m = len(rep_seqs)
@@ -171,43 +180,134 @@ def plot_clone_distance_histograms(
         s1, s2 = rep_seqs[i], rep_seqs[j]
         if len(s1) != len(s2):
             continue
-        d = hamming_distance(s1, s2)
+        d = single_pair_distance(s1, s2, metric=metric)
         between_dists.append(d)
 
     between_dists = np.array(between_dists, dtype=float)
 
     # ---------------------------------------------------------------
-    # Plot
+    # Prepare data for plotting
     # ---------------------------------------------------------------
-    plt.figure(figsize=(6, 4))
+    data = []
+    labels = []
+
     if len(within_dists) > 0:
-        plt.hist(
-            within_dists,
-            bins=bins,
-            alpha=0.6,
-            density=True,
-            label="Within clones",
-        )
+        data.append(within_dists)
+        labels.append("Within clones")
+
     if len(between_dists) > 0:
-        plt.hist(
-            between_dists,
-            bins=bins,
-            alpha=0.6,
-            density=True,
-            label="Between clones",
+        data.append(between_dists)
+        labels.append("Between clones")
+
+    if not data:
+        raise ValueError("No distance data available to plot.")
+
+    n_groups = len(data)
+    base_positions = np.arange(1, n_groups + 1)
+
+    # positions for each component: violin slightly left, box + jitter slightly right
+    violin_positions = base_positions - 0.15
+    box_positions = base_positions + 0.15
+
+    # ---------------------------------------------------------------
+    # Plot: half violin, half box, with jittered points
+    # ---------------------------------------------------------------
+    fig, ax = plt.subplots(figsize=(6, 4))
+
+    # Violin plots (left side)
+    vp = ax.violinplot(
+        data,
+        positions=violin_positions,
+        showmeans=True,
+        showextrema=True,
+        showmedians=False,
+        widths=0.25,
+    )
+    for pc in vp['bodies']:
+        pc.set_alpha(0.5)
+
+    # Boxplots (right side)
+    bp = ax.boxplot(
+        data,
+        positions=box_positions,
+        widths=0.2,
+        patch_artist=True,
+        showmeans=True,
+        manage_ticks=False,
+    )
+    for patch in bp['boxes']:
+        patch.set_alpha(0.7)
+
+    # Jittered points on the box side
+    rng = np.random.default_rng()
+    for x_pos, vals in zip(box_positions, data):
+        if len(vals) == 0:
+            continue
+        x_jitter = x_pos + rng.normal(loc=0.0, scale=0.03, size=len(vals))
+        ax.scatter(
+            x_jitter,
+            vals,
+            s=8,
+            alpha=0.4,
+            color="black",
+            zorder=3,
         )
 
-    plt.xlabel("Hamming distance")
-    plt.ylabel("Density")
-    plt.legend(title="Pair type")
+    # Horizontal line at y = max_distance (your clone-calling cutoff)
+    cutoff_line = ax.axhline(
+        y=max_distance,
+        color="red",
+        linestyle="--",
+        linewidth=1,
+        label=f"max_distance = {max_distance}",
+    )
+
+    # X labels centered between violin and box
+    ax.set_xticks(base_positions)
+    ax.set_xticklabels(labels, rotation=0)
+
+    ax.set_ylabel("Hamming distance")
+    ax.set_title("Within vs between distance distributions")
+
+    # QC numbers
+    n_between_le = int(np.sum(between_dists <= max_distance)) if len(between_dists) > 0 else 0
+    n_within_gt = int(np.sum(within_dists > max_distance)) if len(within_dists) > 0 else 0
+    max_within = float(np.max(within_dists)) if len(within_dists) > 0 else float("nan")
+
+    subtitle = (
+        f"Between ≤ {max_distance}: {n_between_le} pairs; "
+        f"Within > {max_distance}: {n_within_gt} pairs; "
+        f"max(within) = {max_within:.1f}"
+    )
+    ax.text(
+        0.02,
+        0.98,
+        subtitle,
+        transform=ax.transAxes,
+        ha="left",
+        va="top",
+        fontsize=8,
+    )
+
+    # Legend: only max_distance line, on the left
+    ax.legend(
+        handles=[cutoff_line],
+        loc="upper left",
+        frameon=False,
+    )
+
     plt.tight_layout()
 
     if out_path is None:
         plt.show()
     else:
         plt.savefig(out_path, dpi=150)
-        plt.close()
+        plt.close(fig)
 
+    # Also print QC numbers to the console/log
+    print(f"[distance QC] Between-clone pairs with distance ≤ {max_distance}: {n_between_le}")
+    print(f"[distance QC] Within-clone pairs with distance > {max_distance}: {n_within_gt}")
+    print(f"[distance QC] Max within-clone distance: {max_within:.1f}")
 
 # ----------------------------------------------------------------------
 # 2) Graph-based visualisation: normal nodes
@@ -235,6 +335,7 @@ def build_sequence_graph_by_clone(
     collapse_identical: bool = True,
     meta_col: Optional[str] = None,
     top_n_clones: Optional[int] = None,
+    metric: str = "hamming",
 ) -> Tuple[Graph, pd.DataFrame]:
     """
     Build a graph-tool Graph where:
@@ -244,64 +345,25 @@ def build_sequence_graph_by_clone(
             - sequence (string)
             - clone_id (string)
             - n_cells (int)
+            - clone_rank (int)   <-- NEW: global rank by clone size
         - optional meta_list per vertex (list of metadata values), if meta_col given
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Must contain sequence_col and clone_col, and optionally meta_col.
-    sequence_col : str
-        Column with aligned sequences (same length within meaningful groups).
-    clone_col : str
-        Column with clone IDs (used only for colouring / labeling).
-    max_distance : int
-        Maximum Hamming distance to draw an edge.
-    collapse_identical : bool
-        - True:
-            one vertex per unique sequence
-            n_cells = number of rows with that sequence
-            clone_id = majority clone
-            if meta_col provided: meta_list = list of metadata values per sequence
-        - False:
-            one vertex per row
-            n_cells = 1
-            clone_id = that row's clone_id
-            if meta_col provided: meta_list = [row[meta_col]]
-
-    meta_col : str or None
-        Optional metadata column to aggregate per node (for pie charts later).
-
-    top_n_clones : int or None
-        If not None, restrict the graph to only the top N clones by number
-        of rows (cells). If None, use all clones.
-
-    Returns
-    -------
-    g : graph_tool.Graph
-        Graph with vertex properties:
-            - "sequence": string
-            - "clone_id": string
-            - "n_cells" : int
-    node_df : pd.DataFrame
-        Node-level table, one row per vertex in the same order, with columns:
-            [sequence_col, "n_cells", "clone_id", "clone_summary", "meta_list" (if meta_col)]
     """
 
     # Drop rows without sequence or clone ID
-    cols = [sequence_col, clone_col]
-    if meta_col is not None:
-        cols.append(meta_col)
-
     df = df.dropna(subset=[sequence_col, clone_col]).copy()
     df[sequence_col] = df[sequence_col].astype(str)
     df[clone_col] = df[clone_col].astype(str)
     if meta_col is not None:
         df[meta_col] = df[meta_col].astype(str)
 
-    # Optionally restrict to top N clones by cell count
+    # --- NEW: global clone ranking from value_counts (before any filtering)
+    global_clone_counts = df[clone_col].value_counts()
+    # rank 0 = biggest clone, 1 = second, etc.
+    global_clone_rank = {clone_id: rank for rank, clone_id in enumerate(global_clone_counts.index)}
+
+    # Optionally restrict to top N clones by cell count (still using global ordering)
     if top_n_clones is not None:
-        clone_counts = df[clone_col].value_counts()
-        top_clones = clone_counts.head(top_n_clones).index
+        top_clones = global_clone_counts.head(top_n_clones).index
         df = df[df[clone_col].isin(top_clones)].copy()
 
     # ------------------------------------------------------------------
@@ -354,20 +416,27 @@ def build_sequence_graph_by_clone(
     v_sequence = g.new_vertex_property("string")
     v_clone = g.new_vertex_property("string")
     v_ncells = g.new_vertex_property("int")
+    v_clonerank = g.new_vertex_property("int")   # <-- NEW
 
     vertices = []
     seqs = node_df[sequence_col].tolist()
 
     for _, row in node_df.iterrows():
         v = g.add_vertex()
+        cid = row["clone_id"]
+
         v_sequence[v] = row[sequence_col]
-        v_clone[v] = row["clone_id"]
+        v_clone[v] = cid
         v_ncells[v] = int(row["n_cells"])
+        # clone_rank from global ranking (fallback to large rank if missing, just in case)
+        v_clonerank[v] = int(global_clone_rank.get(cid, 10**9))
+
         vertices.append(v)
 
     g.vp["sequence"] = v_sequence
     g.vp["clone_id"] = v_clone
     g.vp["n_cells"] = v_ncells
+    g.vp["clone_rank"] = v_clonerank  # <-- NEW
 
     # ------------------------------------------------------------------
     # Add edges based on Hamming distance (sequence-only, clone-agnostic)
@@ -379,12 +448,11 @@ def build_sequence_graph_by_clone(
             sj = seqs[j]
             if len(si) != len(sj):
                 continue
-            d = hamming_distance(si, sj)
+            d = single_pair_distance(si, sj, metric=metric)
             if d <= max_distance:
                 g.add_edge(vertices[i], vertices[j])
 
     return g, node_df
-
 
 def draw_graph_by_clone(
     g: Graph,
@@ -394,10 +462,10 @@ def draw_graph_by_clone(
     """
     Draw the sequence graph with normal nodes using matplotlib:
 
-    - Node colour = clone_id
+    - Node colour = clone_id (stable across top_n_clones, based on global rank)
     - Node size   = n_cells
     - Node label  = clone_id
-    - Legend      = clone ID → colour mapping
+    - Legend      = clone ID → colour mapping, ordered by global clone size
     """
 
     # Layout
@@ -411,11 +479,25 @@ def draw_graph_by_clone(
 
     v_clone = g.vp["clone_id"]
     v_ncells = g.vp["n_cells"]
+    v_clonerank = g.vp["clone_rank"]  # <-- NEW
 
-    # colour map per clone_id
-    clone_vals = sorted({v_clone[v] for v in g.vertices()})
-    cmap = cm.get_cmap("tab20", len(clone_vals))
-    color_map = {c: cmap(i) for i, c in enumerate(clone_vals)}
+    # ------------------------------------------------------------------
+    # Determine clone order and colours based on global clone_rank
+    # ------------------------------------------------------------------
+    # collect minimal rank per clone_id (should be identical for all nodes of a clone)
+    clone_rank_map = {}
+    for v in g.vertices():
+        cid = v_clone[v]
+        r = int(v_clonerank[v])
+        if cid not in clone_rank_map or r < clone_rank_map[cid]:
+            clone_rank_map[cid] = r
+
+    # clone_vals ordered from smallest rank (most abundant) to largest
+    clone_vals = [c for c, _ in sorted(clone_rank_map.items(), key=lambda x: x[1])]
+
+    # fixed tab20 palette (no dependence on number of clones)
+    cmap = cm.get_cmap("tab20")
+    color_map = {cid: cmap(rank % cmap.N) for cid, rank in clone_rank_map.items()}
 
     # collect arrays for plotting
     xs, ys, colors, sizes, labels = [], [], [], [], []
@@ -445,7 +527,7 @@ def draw_graph_by_clone(
         ax.plot([x1, x2], [y1, y2], linewidth=0.5, color="lightgray", zorder=1)
 
     # Draw nodes
-    sc = ax.scatter(xs, ys, s=sizes, c=colors, edgecolors="black", linewidths=0.5, zorder=2)
+    ax.scatter(xs, ys, s=sizes, c=colors, edgecolors="black", linewidths=0.5, zorder=2)
 
     # Labels
     for (x, y, lab) in zip(xs, ys, labels):
@@ -454,7 +536,7 @@ def draw_graph_by_clone(
     ax.set_aspect("equal")
     ax.axis("off")
 
-    # Legend
+    # Legend ordered by global clone size
     handles = []
     for clone in clone_vals:
         handles.append(
@@ -470,7 +552,7 @@ def draw_graph_by_clone(
 
     ax.legend(
         handles=handles,
-        title="Clone ID",
+        title="Clone ID (largest → smallest)",
         loc="upper right",
         bbox_to_anchor=(1.3, 1.0),
         frameon=False,
@@ -479,7 +561,6 @@ def draw_graph_by_clone(
     plt.tight_layout()
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
-
 
 # ----------------------------------------------------------------------
 # 3) Graph with pie nodes
@@ -708,8 +789,7 @@ def draw_graph_with_pie_nodes(
     plt.close(fig)
 
 # ----------------------------------------------------------------------
-# Example usage / smoke tests
-# (runs ONLY when module executed as script, not on import)
+# Example usage
 # ----------------------------------------------------------------------
 
 if __name__ == "__main__":
@@ -781,14 +861,16 @@ if __name__ == "__main__":
     print("Simulated dataframe:")
     print(df_sim)
 
-    # 1) Distance QC (all clones)
-    plot_clone_distance_histograms(
+    # 1) Distance QC (all clones) with violin/box/jitter plot
+    plot_distance_distributions(
         df_sim,
         sequence_col="sequence_alignment",
         clone_col="clone_id",
-        out_path="sim_clone_distance_hist.png",
+        max_between_pairs=20000,
+        max_distance=1,
+        out_path="sim_clone_distance_QC.png",
     )
-    print("Saved distance QC plot to sim_clone_distance_hist.png")
+    print("Saved distance QC plot to sim_clone_distance_QC.png")
 
     # 2) Graph (normal nodes, coloured by clone), restricting to top N clones if desired
     g, node_df = build_sequence_graph_by_clone(
