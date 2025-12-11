@@ -47,10 +47,14 @@ def _calculate_distance_matrix(
             distance_matrix[i+1:, i] = distances
         return distance_matrix
 
-    elif method == "levenshtein":
+    elif method in ["levenshtein", "identity"]:
+
+        if method == "identity":
+            assert max_distance == 0, "_calculate_distance_matrix(): For identity metric, max_distance must be 0"
+
         distance_sparse_matrix = ir.ir_dist.sequence_dist(
             seqs=sequences, 
-            metric="levenshtein", 
+            metric=method,
             n_jobs=n_jobs, 
             cutoff=max_distance
         )
@@ -70,7 +74,11 @@ def _cluster_sequences_dbscan(distance_matrix: np.ndarray, max_distance: float) 
     """
     Performs DBSCAN clustering on a precomputed distance matrix.
     """
-    clustering = DBSCAN(eps=max_distance, min_samples=1, metric="precomputed")
+    if max_distance == 0:
+        eps = 0.1  # Small value to ensure only identical sequences cluster together
+    else:
+        eps = max_distance
+    clustering = DBSCAN(eps=eps, min_samples=1, metric="precomputed")
     return clustering.fit_predict(distance_matrix)
 
 def cluster_sequences(
@@ -107,13 +115,11 @@ def cluster_sequences(
 
     # 2. Determine Grouping Strategy and Groups
     
-    # --- SIMPLIFIED GROUPING LOGIC START ---
-    
     # Normalize group_by: Treat None and [] the same
     group_cols = group_by if group_by is not None else []
     
-    if method == "hamming":
-        # Hamming requires length grouping. If other columns were provided, we append length.
+    if method in ["hamming", "identity"]:
+        # Hamming and identity require length grouping. If other columns were provided, we append length.
         if "sequence_length" not in group_cols:
             group_cols = group_cols + ["sequence_length"]
             
@@ -124,8 +130,6 @@ def cluster_sequences(
         # This covers Levenshtein when group_by is None or []
         sequence_groups_dfs = {"ALL": data_filtered}
     
-    # --- SIMPLIFIED GROUPING LOGIC END ---
-
     # 3. Cluster and Assign IDs
     results_list = []
     for group_key, group_df in sequence_groups_dfs.items():

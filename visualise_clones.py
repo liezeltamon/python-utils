@@ -43,9 +43,9 @@ def _single_pair_distance(s1: str, s2: str, metric: str) -> Optional[float]:
         float: The distance.
         None: If the metric cannot be calculated (e.g., Hamming on unequal lengths).
     """
-    if metric == "hamming":
+    if metric in ["hamming", "identity"]:
         if len(s1) != len(s2):
-            # Hamming requires equal-length strings; signal downstream to skip.
+            # Hamming and identity require equal-length strings; signal downstream to skip.
             return None
         return float(sum(c1 != c2 for c1, c2 in zip(s1, s2)))
         
