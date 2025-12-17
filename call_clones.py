@@ -47,10 +47,10 @@ def _calculate_distance_matrix(
             distance_matrix[i+1:, i] = distances
         return distance_matrix
 
-    elif method in ["levenshtein", "identity"]:
-
-        if method == "identity":
-            assert max_distance == 0, "_calculate_distance_matrix(): For identity metric, max_distance must be 0"
+    elif method == "levenshtein":
+    #elif method in ["levenshtein", "identity"]:
+        #if method == "identity":
+        #    assert max_distance == 0, "_calculate_distance_matrix(): For identity metric, max_distance must be 0"
 
         distance_sparse_matrix = ir.ir_dist.sequence_dist(
             seqs=sequences, 
@@ -136,12 +136,16 @@ def cluster_sequences(
         sequences_in_group = group_df["sequence"].tolist()
         n_sequences = len(sequences_in_group)
         
-        if n_sequences == 1:
-            labels = np.array([0])
+        if method == "identity" and max_distance == 0:
+            # pd.factorize assigns the same label to identical sequences
+            labels, _ = pd.factorize(group_df["sequence"], sort=False)
         else:
-            distance_matrix = _calculate_distance_matrix(sequences_in_group, method, max_distance, n_jobs)
-            labels = _cluster_sequences_dbscan(distance_matrix, max_distance)
-        
+            if n_sequences == 1:
+                labels = np.array([0])
+            else:
+                distance_matrix = _calculate_distance_matrix(sequences_in_group, method, max_distance, n_jobs)
+                labels = _cluster_sequences_dbscan(distance_matrix, max_distance)
+            
         # Assign unique clone IDs
         label_counts = Counter(labels)
         clone_ids = [f"{group_key}_{label + 1}_{label_counts[label]}" for label in labels]
