@@ -38,6 +38,7 @@ def normalise_adt(adata: ad.AnnData,
                   nmads: int = 5,
                   side: str = "both",
                   methods: List[Literal["none", "clr", "dsb"]] = ["clr"],
+                  clr_per_sample: bool = True,
                   adata_raw: ad.AnnData = None
                   ) -> ad.AnnData:
                         
@@ -51,6 +52,7 @@ def normalise_adt(adata: ad.AnnData,
     nmads (int): Number of median absolute deviations to consider a cell as an outlier based on QC metrics.
     # For normalisation
     methods (List[Literal["clr", "dsb"]]): Normalisation methods to use.
+    clr_per_sample (bool): If True, perform CLR normalization per sample (default). If False, perform global CLR.
     adata_raw (ad.AnnData): Raw ADT data for DSB normalisation.
     """
 
@@ -86,10 +88,29 @@ def normalise_adt(adata: ad.AnnData,
     if "none" in methods:
         print("No normalisation applied.")
     if "clr" in methods:
-        adata.layers["clr"] = mu.prot.pp.clr(adata, inplace = False).X
-        if type(adata.layers["clr"]) is not np.ndarray:
-            adata.layers["clr"].toarray()
-        print("Normalised using CLR.")
+        if clr_per_sample:
+            # Per-sample CLR normalization (default) - maintains cell order of input
+            original_index = adata.obs.index.copy()
+            clr_results = np.zeros_like(
+                adata.X.toarray() if hasattr(adata.X, "toarray") else adata.X
+            )
+            for sample in np.unique(adata.obs[sample_var]):
+                sample_mask = adata.obs[sample_var] == sample
+                adata_sample = adata[sample_mask].copy()
+                clr_sample = mu.prot.pp.clr(adata_sample, inplace=False).X
+                if type(clr_sample) is not np.ndarray:
+                    clr_sample = clr_sample.toarray()
+                clr_results[sample_mask] = clr_sample
+            adata.layers["clr"] = clr_results
+            # Assert that cell order is maintained
+            assert (adata.obs.index == original_index).all(), "normalise_adt(): Cell order was not maintained during per-sample CLR normalization"
+            print("Normalised using CLR (per-sample)")
+        else:
+            # Global CLR normalization
+            adata.layers["clr"] = mu.prot.pp.clr(adata, inplace=False).X
+            if type(adata.layers["clr"]) is not np.ndarray:
+                adata.layers["clr"] = adata.layers["clr"].toarray()
+            print("Normalised using CLR (global)")
     if "dsb" in methods:
         # https://github.com/niaid/dsb/issues/35
         # https://github.com/scverse/muon/issues/131
