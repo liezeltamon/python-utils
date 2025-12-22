@@ -10,7 +10,7 @@ from scipy.stats import gaussian_kde
 from scipy.signal import find_peaks
 from functools import reduce
 from typing import Optional, List, Union
-from skbio import DNA, Protein
+#from skbio import DNA, Protein
 
 # %% Pandas data manipulation functions
 
@@ -452,6 +452,13 @@ def valley_cutoff(x):
     cutoff = xs[chosen_idx] if not np.isnan(chosen_idx) else np.median(x)
     return cutoff, x, (xs, ys, valleys)
 
+# ----- Method 3: Quantile -----
+def quantile_cutoff(x, q=0.95):
+    """Compute cutoff as a specific quantile of the data."""
+    x = pd.to_numeric(x, errors="coerce").dropna().values
+    cutoff = np.quantile(x, q)
+    return cutoff, x, None  # valleys_info=None for consistent interface
+
 # ----- Plot -----
 def plot_distribution(x, cutoff, method, valleys_info=None, bins=80,
                       out_dir=None, basename="marker", dpi=300, show=True):
@@ -487,18 +494,32 @@ def plot_distribution(x, cutoff, method, valleys_info=None, bins=80,
 
 # ----- Main function -----
 def split_and_plot(series, method="gmm", bins=80, out_dir=None, show=True, dpi=300):
-    """Compute and visualize cutoff using chosen method: 'gmm' or 'valley'."""
-    if method == "gmm":
+    """Compute and visualize cutoff using chosen method: 'gmm', 'valley', or 'q0.95' (quantile)."""
+    
+    # Check if method is quantile (format: q0.95, q0.90, etc.)
+    # Pattern: q followed by a number between 0 and 1
+    if re.match(r"^q\d+\.?\d*$", method):
+        try:
+            q_value = float(method[1:])  # Extract number after 'q'
+            if not 0 <= q_value <= 1:
+                raise ValueError(f"Quantile value must be between 0 and 1, got {q_value}")
+            cutoff, x, valleys_info = quantile_cutoff(series, q=q_value)
+            method_display = f"quantile_{q_value}"
+        except (ValueError, IndexError) as e:
+            raise ValueError(f"Invalid quantile format: {method}. Use format like 'q0.95'") from e
+    elif method == "gmm":
         cutoff, x, valleys_info = gmm_cutoff(series)
+        method_display = method
     elif method == "valley":
         cutoff, x, valleys_info = valley_cutoff(series)
+        method_display = method
     else:
-        raise ValueError("method must be 'gmm' or 'valley'")
+        raise ValueError("method must be 'gmm', 'valley', or 'q<value>' (e.g., 'q0.95')")
 
     plot_distribution(
         x=x,
         cutoff=cutoff,
-        method=method,
+        method=method_display,
         valleys_info=valleys_info,
         bins=bins,
         out_dir=out_dir,
@@ -507,7 +528,6 @@ def split_and_plot(series, method="gmm", bins=80, out_dir=None, show=True, dpi=3
         show=show,
     )
     return cutoff
-
 
 # %% Function for biological sequence validation
 
