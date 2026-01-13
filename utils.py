@@ -19,7 +19,7 @@ from typing import Optional, List, Union
 
 #import pandas as pd
 def compute_group_prop_complete(
-    df, grouping_keys, counted_key
+    df, grouping_keys, counted_key, as_percentage: bool = False
 ):
     """
     Calculate proportions of a column in a DataFrame grouped based on grouping keys.
@@ -46,6 +46,10 @@ def compute_group_prop_complete(
         prop_df.groupby(grouping_keys)["count"]
             .transform(lambda x: x / x.sum())
     )
+    
+    if as_percentage:
+        prop_df["prop"] = prop_df["prop"] * 100
+        
     assert prop_df[counted_key].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame"
     return prop_df
 
@@ -628,3 +632,53 @@ def is_valid_bioseq(seq, seq_type="auto", canonical_only=False):
 
 # is_valid = is_valid_bioseq("ATCG", seq_type="dna", canonical_only=True)
 # print(f"DNA canonical: {is_valid}")  # True
+
+# %% Dealing with ambiguous/unknown labels
+
+def clean_labels(
+    s: pd.Series,
+    remove_types: list[str] | None = None,
+    patterns: dict[str, str] | None = None
+) -> pd.Series:
+    """
+    Shared cleanup for label strings.
+    
+    Parameters
+    ----------
+    s : pd.Series
+        Series of label strings to clean.
+    remove_types : list[str], optional
+        List of label types to remove. Options: "unknown", "ambiguous".
+        If None, removes both by default.
+    patterns : dict[str, str], optional
+        Custom patterns to apply. Keys are pattern names, values are regex patterns.
+        The matched pattern will be replaced with empty string.
+    
+    Returns
+    -------
+    pd.Series
+        Cleaned label series.
+    """
+    s = s.copy()
+    
+    # Default patterns for known label types
+    default_patterns = {
+        "unknown": r"z\.unknown.*",
+        "ambiguous": r"^z\.ambiguous\.\d+\."
+    }
+    
+    # Determine which types to remove
+    if remove_types is None:
+        remove_types = ["unknown", "ambiguous"]
+    
+    # Apply default patterns for specified types
+    for label_type in remove_types:
+        if label_type in default_patterns:
+            s = s.str.replace(default_patterns[label_type], "", regex=True)
+    
+    # Apply any custom patterns
+    if patterns:
+        for pattern in patterns.values():
+            s = s.str.replace(pattern, "", regex=True)
+    
+    return s
