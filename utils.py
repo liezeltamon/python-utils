@@ -22,7 +22,7 @@ def compute_group_prop_complete(
     df, grouping_keys, counted_key, as_percentage: bool = False
 ):
     """
-    Calculate proportions of a column in a DataFrame grouped based on grouping keys.
+    Calculate proportions of a column in a DataFrame grouped based on grouping keys, excluding missing labels in calculation. If exclusion not intended, replace missing with a placeholder before using this function.
 
     Parameters:
         df (pd.DataFrame): Input DataFrame.
@@ -51,6 +51,18 @@ def compute_group_prop_complete(
         prop_df["prop"] = prop_df["prop"] * 100
         
     assert prop_df[counted_key].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame"
+
+    # Assert that length of unique rows df[grouping_keys] equal to number of unique grouping combinations * unique counted_key
+    n_unique_groupings = df[grouping_keys].drop_duplicates().shape[0]
+    n_unique_counted = df[counted_key].nunique()
+    expected_rows = n_unique_groupings * n_unique_counted
+    actual_rows = prop_df.shape[0]
+    assert expected_rows ==  actual_rows, (
+        f"Error in computing proportions: expected {expected_rows} rows "
+        f"({n_unique_groupings} unique groupings * {n_unique_counted} unique counted_key), "
+        f"but got {actual_rows} rows."
+    )
+
     return prop_df
 
 #import pandas as pd
