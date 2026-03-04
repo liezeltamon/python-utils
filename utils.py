@@ -1,5 +1,7 @@
 # General utility functions
 
+from __future__ import annotations  # utils.py uses `X | Y` union type hints (Python 3.10+), but we're on 3.9
+
 import os, re
 import warnings
 import pandas as pd
