@@ -8,7 +8,7 @@
 import numpy as np
 
 def pivot_liana_to_feature_table(
-        df, value_col, sample_key, fill_value=None, min_variance=0, filter_by_pval_threshold=0.1, transform=False
+        df, value_col, sample_key, fill_value=None, min_variance=0, filter_by_pval_threshold=0.05, transform=False
 ):
 
     """
@@ -38,12 +38,13 @@ def pivot_liana_to_feature_table(
         if len(pval_cols) == 0:
             print("Warning: no pvalue columns found for filtering")
         else:
-            df["min_pvalue"] = df[pval_cols].min(axis=1)
             n_before = df.shape[0]
-            df = df[df["min_pvalue"] < filter_by_pval_threshold]
+            #df["ref_pvalue"] = df[pval_cols].min(axis=1) # Consider if at least 1 significant
+            df["ref_pvalue"] = df[pval_cols].max(axis=1) # Consider if all significant
+            df = df[df["ref_pvalue"] < filter_by_pval_threshold]
             n_after = df.shape[0]
             print(f"Filtered by p-value threshold {filter_by_pval_threshold}: kept {n_after}/{n_before} interactions")
-            df = df.drop(columns=["min_pvalue"])
+            df = df.drop(columns=["ref_pvalue"])
     
     # Pivot to sample x feature table
 
