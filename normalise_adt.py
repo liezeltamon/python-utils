@@ -34,10 +34,10 @@ import pandas as pd
 
 def normalise_adt(adata: ad.AnnData,
                   sample_var: str,
-                  filter: bool = True,
+                  filter_outliers: bool = False,
                   nmads: int = 5,
                   side: str = "both",
-                  methods: List[Literal["none", "clr", "dsb"]] = ["clr"],
+                  methods: List[Literal["none", "clr", "dsb", "adtnorm"]] | None = None,
                   clr_per_sample: bool = True,
                   adata_raw: ad.AnnData = None
                   ) -> ad.AnnData:
@@ -56,6 +56,9 @@ def normalise_adt(adata: ad.AnnData,
     adata_raw (ad.AnnData): Raw ADT data for DSB normalisation.
     """
 
+    if methods is None:
+        methods = ["clr"]
+
     # Checks
 
     assert not adata.var_names.duplicated().any(), "Duplicated adt names."
@@ -64,23 +67,24 @@ def normalise_adt(adata: ad.AnnData,
 
     sc.pp.calculate_qc_metrics(adata, inplace=True, percent_top=None)
 
-    if filter:
-        outliers = []
-        for run in np.unique(adata.obs[sample_var]):
-            adata_temp = adata[adata.obs[sample_var] == run].copy()
-            adata_temp.obs["outlier"] = (
-                is_outlier(adata_temp.obs["log1p_total_counts"], nmads=nmads, side=side) | 
-                is_outlier(adata_temp.obs["log1p_n_genes_by_counts"], nmads=nmads, side=side)
-            )
-            outliers.append(adata_temp.obs["outlier"])
-            warnings.warn("Fix display of number of outliers per run")
-            #print(f"{run}: outliers {adata_temp.obs.outlier.value_counts()[True]}")
+    # Identify outliers
+    outliers = []
+    for run in np.unique(adata.obs[sample_var]):
+        adata_temp = adata[adata.obs[sample_var] == run].copy()
+        adata_temp.obs["outlier"] = (
+            is_outlier(adata_temp.obs["log1p_total_counts"], nmads=nmads, side=side) | 
+            is_outlier(adata_temp.obs["log1p_n_genes_by_counts"], nmads=nmads, side=side)
+        )
+        outliers.append(adata_temp.obs["outlier"])
+        warnings.warn("Fix display of number of outliers per run")
+        #print(f"{run}: outliers {adata_temp.obs.outlier.value_counts()[True]}")
 
-        adata.obs["outliers"] = pd.concat(outliers)
-        print(f"Total number of outliers: {adata.obs["outliers"].value_counts()}")
+    adata.obs["outliers"] = pd.concat(outliers)
+    print(f"Total number of outliers: {adata.obs["outliers"].value_counts()}")
 
+    if filter_outliers:
         # Remove low-quality cells
-        #adata = adata[adata.obs["outliers"] == False]
+        adata = adata[adata.obs["outliers"] == False].copy()
 
     # %% Normalise 
     
