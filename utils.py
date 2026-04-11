@@ -305,7 +305,7 @@ def assign_labels(criteria_dict, df):
     # Construct DataFrame once from dict
     return pd.DataFrame(result_dict, index=df.index)
 
-def categorise_items(assignment_df):
+def categorise_items(assignment_df, sep="_"):
     """
     Helper function to categorise items based on assignment results.
     
@@ -314,6 +314,8 @@ def categorise_items(assignment_df):
  ----------
     assignment_df : pd.DataFrame
         Output from assign_labels function. Should contain only 0 and 1 values.
+    sep : str, optional
+        Separator to use when concatenating multiple labels for ambiguous items. Default is "_".
     
     Returns
     -------
@@ -382,7 +384,7 @@ def categorise_items(assignment_df):
         else:
             # Ambiguous
             labels[idx] = f"z.ambiguous.{idx}"
-            labels_string[idx] = "_".join(label_list)
+            labels_string[idx] = sep.join(label_list)
             labels[idx] = f"{labels[idx]}.{labels_string[idx]}"
     
     # Construct and return DataFrame
