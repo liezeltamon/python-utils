@@ -204,6 +204,40 @@ def tukey_trimean(x):
     q3 = np.percentile(x, 75)
     return (q1 + 2*q2 + q3) / 4
 
+def get_broader_label(df, src_col, prefix_mapping):
+    """
+    Return broader labels by prefix matching values in a source column.
+    
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Input DataFrame
+    src_col : str
+        Source column name to check prefixes
+    prefix_mapping : dict
+        Dictionary mapping prefixes to broader labels
+        e.g. {"myeloid.": "myeloid", "b.": "b", "nk.": "tnk", "t.": "tnk"}
+        Note: More specific prefixes are checked first (sorted by length, longest first)
+    
+    Returns
+    -------
+    pd.Series
+        Series of broader labels aligned to df.index.
+    """
+    # Sort prefixes by length (longest first) to match more specific patterns first
+    sorted_prefixes = sorted(prefix_mapping.keys(), key=len, reverse=True)
+    
+    def _get_label(value):
+        if pd.isna(value):
+            return pd.NA
+        value_str = str(value)
+        for prefix in sorted_prefixes:
+            if value_str.startswith(prefix):
+                return prefix_mapping[prefix]
+        return pd.NA
+    
+    return df[src_col].apply(_get_label)
+
 # %% Rule-based categorisation of items based on presence/absence of features
 
 #import pandas as pd
