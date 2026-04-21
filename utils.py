@@ -481,39 +481,50 @@ def quantile_cutoff(x, q=0.95):
 
 # ----- Plot -----
 def plot_distribution(x, cutoff, method, valleys_info=None, bins=80,
-                      out_dir=None, basename="marker", dpi=300, show=True):
+                      out_dir=None, basename="marker", dpi=300, show=True,
+                      ax=None, legend=True):
     """Plot histogram, KDE, and cutoff. If valleys_info is provided, plot all valleys.
        If out_dir is given, save PNG to that folder."""
     xs = np.linspace(np.min(x), np.max(x), 512)
-    plt.figure()
-    plt.hist(x, bins=bins, density=True, alpha=0.3, edgecolor="black", label="data")
-    plt.plot(xs, gaussian_kde(x)(xs), lw=2, color="orange", label="density (KDE)")
+    created_fig = ax is None
+    if created_fig:
+        fig, ax = plt.subplots()
+    else:
+        fig = ax.figure
+
+    ax.hist(x, bins=bins, density=True, alpha=0.3, edgecolor="black", label="data")
+    ax.plot(xs, gaussian_kde(x)(xs), lw=2, color="orange", label="density (KDE)")
 
     if valleys_info is not None:
         xs_kde, ys_kde, valleys = valleys_info
         if valleys:
-            plt.scatter(xs_kde[valleys], ys_kde[valleys], color="purple", s=50, label="all valleys")
+            ax.scatter(xs_kde[valleys], ys_kde[valleys], color="purple", s=50, label="all valleys")
             for v in valleys:
-                plt.axvline(xs_kde[v], color="purple", ls=":", lw=1, alpha=0.5)
+                ax.axvline(xs_kde[v], color="purple", ls=":", lw=1, alpha=0.5)
 
-    plt.axvline(cutoff, color="r", ls="--", lw=2, label=f"chosen cutoff={cutoff:.2f}")
-    plt.title(f"{method.upper()} split" + (" (valleys shown)" if method == "valley" else ""))
-    plt.xlabel("value"); plt.ylabel("density"); plt.legend()
+    ax.axvline(cutoff, color="r", ls="--", lw=2, label=f"chosen cutoff={cutoff:.2f}")
+    ax.set_title(f"{method.upper()} split" + (" (valleys shown)" if method == "valley" else ""))
+    ax.set_xlabel("value")
+    ax.set_ylabel("density")
+    if legend:
+        ax.legend()
 
-    if out_dir:
+    if out_dir and created_fig:
         os.makedirs(out_dir, exist_ok=True)
         fname = f"{_sanitize(basename)}__{method}.png"
-        plt.savefig(os.path.join(out_dir, fname), bbox_inches="tight", dpi=dpi)
+        fig.savefig(os.path.join(out_dir, fname), bbox_inches="tight", dpi=dpi)
 
-    if show:
-        plt.show()
-    else:
-        plt.close()
+    if created_fig:
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
 
     print(f"Chosen cutoff ≈ {cutoff:.3f}")
 
 # ----- Main function -----
-def split_and_plot(series, method="gmm", bins=80, out_dir=None, show=True, dpi=300):
+def split_and_plot(series, method="gmm", bins=80, out_dir=None, show=True, dpi=300,
+                   ax=None, legend=True):
     """Compute and visualize cutoff using chosen method: 'gmm', 'valley', or 'q0.95' (quantile)."""
     
     # Check if method is quantile (format: q0.95, q0.90, etc.)
@@ -546,6 +557,8 @@ def split_and_plot(series, method="gmm", bins=80, out_dir=None, show=True, dpi=3
         basename=(series.name if hasattr(series, "name") else "marker"),
         dpi=dpi,
         show=show,
+        ax=ax,
+        legend=legend,
     )
     return cutoff
 
