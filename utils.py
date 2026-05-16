@@ -19,6 +19,34 @@ from typing import Optional, List, Union
 #import pandas as pd
 #import janitor
 
+def preprocess_features(feature_matrix, missingness_threshold=0.4, min_unique_values=8):
+    """
+    Python equivalent of vdjremix::preprocess_features().
+
+    Keep feature columns with missing fraction <= missingness_threshold and
+    at least min_unique_values unique non-missing values.
+    """
+    if isinstance(feature_matrix, pd.DataFrame):
+        missing_fraction = feature_matrix.isna().mean(axis=0)
+        n_unique_non_na = feature_matrix.apply(lambda col: col.dropna().nunique(), axis=0)
+        keep_cols = (missing_fraction <= missingness_threshold) & (
+            n_unique_non_na >= min_unique_values
+        )
+        return feature_matrix.loc[:, keep_cols]
+
+    mat = np.asarray(feature_matrix)
+    if mat.ndim != 2:
+        raise ValueError("feature_matrix must be a pandas DataFrame or a 2D array-like object")
+
+    missing_fraction = pd.isna(mat).mean(axis=0)
+    keep_unique = np.array([
+        pd.Series(mat[:, col_index]).dropna().nunique() >= min_unique_values
+        for col_index in range(mat.shape[1])
+    ])
+    keep_cols = (missing_fraction <= missingness_threshold) & keep_unique
+    return mat[:, keep_cols]
+
+
 #import pandas as pd
 def compute_group_prop_complete(
     df, grouping_keys, counted_key, as_percentage: bool = False
