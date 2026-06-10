@@ -67,24 +67,55 @@ def preprocess_features(feature_matrix, missingness_threshold=0.4, min_unique_va
 
 #import pandas as pd
 def compute_group_prop_complete(
-    df, grouping_keys, counted_key, as_percentage: bool = False
+    df, grouping_keys, counted_key, as_percentage: bool = False,
+    counted_universe=None
 ):
     """
-    Calculate proportions of a column in a DataFrame grouped based on grouping keys, excluding missing labels in calculation. If exclusion not intended, replace missing with a placeholder before using this function.
+    Calculate counts and within-group proportions for a categorical column.
+
+    Missing values in `counted_key` are excluded before calculation. If
+    `counted_universe` is provided, every group is completed with all supplied
+    categories, including categories with zero counts. Observed values outside
+    `counted_universe` are ignored.
 
     Parameters:
         df (pd.DataFrame): Input DataFrame.
-        grouping_keys (list): List of column names to group by.
-        counted_key (str): Column name to use for counting and deriving proportions.
+        grouping_keys (list[str]): Columns defining the groups.
+        counted_key (str): Categorical column to count.
+        as_percentage (bool): If True, return proportions on a 0-100 scale.
+        counted_universe (list-like, optional): Categories to force into output.
+
     Returns:
-        pd.DataFrame: Processed DataFrame with counts and proportions of counted_key per group formed by grouping_keys.
+        pd.DataFrame: Long-format DataFrame with grouping columns, counted_key,
+        count, and prop.
+
+    Raises:
+        AssertionError: If category completion fails, row count is unexpected,
+        or any group has zero total count across retained categories.
     """
 
+    df_dropmissing = df[df[counted_key].notna()].copy()
+
+    # Force complete label universe when requested
+
+    if counted_universe is not None:
+        assert not pd.Index(counted_universe).duplicated().any(), (
+            "counted_universe contains duplicate categories."
+        )
+    counted = df_dropmissing[counted_key]
+    if counted_universe is not None:
+        counted = pd.Categorical(
+            counted,
+            categories=counted_universe
+        )
+    
     counts_df = pd.crosstab(
         #[df[grouping_keys[0]], df[grouping_keys[1]]],
-        [df[key] for key in grouping_keys],
-        df[counted_key]
+        [df_dropmissing[key] for key in grouping_keys],
+        counted,
+        dropna=False # Keep categories with zero counts
     ).reset_index()
+
     prop_df = counts_df.melt(
         id_vars=grouping_keys,
         var_name=counted_key,
@@ -94,15 +125,25 @@ def compute_group_prop_complete(
         prop_df.groupby(grouping_keys)["count"]
             .transform(lambda x: x / x.sum())
     )
-    
+            
+    assert prop_df[counted_key].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame, not all counted levels appear in all groups."
+    assert not prop_df["prop"].isna().any(), (
+        f"Some groups have zero total count across all {counted_key} categories."
+    )
+
     if as_percentage:
         prop_df["prop"] = prop_df["prop"] * 100
-        
-    assert prop_df[counted_key].value_counts().unique().shape[0] == 1, "Error in completing the DataFrame"
 
     # Assert that length of unique rows df[grouping_keys] equal to number of unique grouping combinations * unique counted_key
-    n_unique_groupings = df[grouping_keys].drop_duplicates().shape[0]
-    n_unique_counted = df[counted_key].nunique()
+    n_unique_groupings = df_dropmissing[grouping_keys].drop_duplicates().shape[0]
+
+    # Use counted_universe size if supplied
+    n_unique_counted = (
+        len(counted_universe)
+        if counted_universe is not None
+        else df_dropmissing[counted_key].nunique()
+    )
+    
     expected_rows = n_unique_groupings * n_unique_counted
     actual_rows = prop_df.shape[0]
     assert expected_rows ==  actual_rows, (
