@@ -25,13 +25,13 @@ def preprocess_features(feature_matrix, missingness_threshold=0.4, min_unique_va
 
     Keep feature columns with missing fraction <= missingness_threshold and
     at least min_unique_values unique non-missing values. When
-    min_unique_values is None, require at least 6 unique values or at least
+    min_unique_values is None, require at least 2 unique values or at least
     5% of samples, whichever is higher.
     """
     if isinstance(feature_matrix, pd.DataFrame):
         n_samples = feature_matrix.shape[0]
         if min_unique_values is None:
-            min_unique_values = max(6, int(np.ceil(0.05 * n_samples)))
+            min_unique_values = max(2, int(np.ceil(0.05 * n_samples)))
         elif isinstance(min_unique_values, float) and 0 < min_unique_values < 1:
             min_unique_values = int(np.ceil(min_unique_values * n_samples))
         else:
@@ -50,7 +50,7 @@ def preprocess_features(feature_matrix, missingness_threshold=0.4, min_unique_va
 
     n_samples = mat.shape[0]
     if min_unique_values is None:
-        min_unique_values = max(6, int(np.ceil(0.05 * n_samples)))
+        min_unique_values = max(2, int(np.ceil(0.05 * n_samples)))
     elif isinstance(min_unique_values, float) and 0 < min_unique_values < 1:
         min_unique_values = int(np.ceil(min_unique_values * n_samples))
     else:
