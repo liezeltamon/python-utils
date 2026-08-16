@@ -15,7 +15,7 @@ from scipy.stats import median_abs_deviation
 def is_outlier(values: List[float], nmads: int, side: str = "both"):
     median = np.median(values)
     mad = median_abs_deviation(values)
-    
+
     if side == "both":
         outlier = (values < median - nmads * mad) | (values > median + nmads * mad)
     elif side == "low":
@@ -24,7 +24,7 @@ def is_outlier(values: List[float], nmads: int, side: str = "both"):
         outlier = values > median + nmads * mad
     else:
         raise ValueError("is_outlier(): Invalid value for 'side'. Choose from 'both', 'low', or 'high'.")
-    
+
     return outlier
 
 
@@ -41,7 +41,7 @@ def normalise_adt(adata: ad.AnnData,
                   clr_per_sample: bool = True,
                   adata_raw: ad.AnnData = None
                   ) -> ad.AnnData:
-                        
+
     """
     (Optional) Remove low-quality cells based on ADT QC metrics.
     Normalise ADT-seq data from CITE-seq using different methods.
@@ -72,7 +72,7 @@ def normalise_adt(adata: ad.AnnData,
     for run in np.unique(adata.obs[sample_var]):
         adata_temp = adata[adata.obs[sample_var] == run].copy()
         adata_temp.obs["outlier"] = (
-            is_outlier(adata_temp.obs["log1p_total_counts"], nmads=nmads, side=side) | 
+            is_outlier(adata_temp.obs["log1p_total_counts"], nmads=nmads, side=side) |
             is_outlier(adata_temp.obs["log1p_n_genes_by_counts"], nmads=nmads, side=side)
         )
         outliers.append(adata_temp.obs["outlier"])
@@ -86,8 +86,8 @@ def normalise_adt(adata: ad.AnnData,
         # Remove low-quality cells
         adata = adata[adata.obs["outliers"] == False].copy()
 
-    # %% Normalise 
-    
+    # %% Normalise
+
     adata.layers["counts"] = adata.X.copy()
     if "none" in methods:
         print("No normalisation applied.")

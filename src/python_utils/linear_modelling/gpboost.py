@@ -1,26 +1,11 @@
-# Functions to perform statistical tests handling both independent and longitudinal data
-# Key in put is a dataframe with independent variables including confounders (X) and a response variable (Y)
-# Can extend to multiple response variables e.g. MANOVA
-# env: gpboost
+"""Linear mixed-model utilities implemented with GPBoost."""
 
-# %% 
+import gpboost as gpb
 import numpy as np
 import pandas as pd
-import gpboost as gpb
-import statsmodels.api as sm
 import scipy.stats as stats
 
-# Statistical tests
 
-# Linear model for independent data - ANOVA + post-hoc tests
-#def fit_lm(X: pd.DataFrame, y: pd.Series):
-    #X_ = sm.add_constant(X)
-    #model = sm.OLS(y, X_).fit()
-    #return model.params, model.pvalues
-
-# Linear mixed model for longitudinal data
-# Using GPBoost instead of conventional packages as it can be extended for non-linear mixed models using tree-based boosting (not implemented yet here or as a separate function)
-# Compares R lme4 implementation with gpboost in R (just to check implmentation below is correct including preparation of dummy variables) - https://github.com/fabsig/GPBoost/blob/master/R-package/demo/compare_usage_lme4_gpboost.R
 def fit_lmm(
     X: pd.DataFrame,
     y: pd.Series,
@@ -40,7 +25,7 @@ def fit_lmm(
                           Transform accordingly if needed.
 
     Returns:
-        pd.DataFrame: A DataFrame containing model coefficients, z-values, 
+        pd.DataFrame: A DataFrame containing model coefficients, z-values,
                       p-values, and covariance parameters.
     """
 
@@ -74,16 +59,13 @@ def fit_lmm(
 
 # Functions for dealing with categorical variables depending whether levels are unordered or ordered
 
-series = series.astype(pd.api.types.CategoricalDtype(categories=cat_order, ordered=is_ordered))
-dummies = pd.get_dummies(series, drop_first=True).astype(int)
 
-# patsy.dmatrix for the closest equivalent to R's model.matrix?
 def encode_as_dummies(
-        series: pd.Series, 
+        series: pd.Series,
         cat_order: list = None,
         is_ordered: bool = False
 ) -> pd.DataFrame:
-    
+
     """
     Perform dummy coding on a categorical series depending on whether ordered or unordered.
 
@@ -108,33 +90,7 @@ def encode_as_dummies(
         dummies = series.cat.codes
     else:
         dummies = pd.get_dummies(series, drop_first=True).astype(int)
-    
+
     return dummies
 
 # %% For testing functions
-
-from statsmodels.datasets import grunfeld
-data = grunfeld.load_pandas().data
-
-# Input
-group_data=data[['year']]
-X = data[['firm', 'value', 'capital']]
-y = data['invest']
-likelihood = "gaussian"
-
-# Dummy coding for categorical variables
-
-# Define your desired order of levels
-
-series = X["firm"]
-is_include = X["firm"].isin(["American Steel", "General Motors"])
-ordered = False
-category_order = sorted(series[is_include].unique().tolist())
-series = pd.Categorical(X.loc[is_include, "firm"], categories=category_order, ordered=ordered)
-dummies = pd.get_dummies(series, drop_first=True).astype(int)
-
-gp_model = gpb.GPModel(group_data=group_data, likelihood=likelihood)
-gp_model.fit(y=y, X=x, params={"std_dev": True})
-gp_model.summary()
-
-fit_lmm(X, y, group_data, likelihood)

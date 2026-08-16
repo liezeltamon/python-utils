@@ -13,12 +13,12 @@ def pivot_liana_to_feature_table(
 
     """
     Transform a LIANA dataframe into a sample x feature table.
-    
+
     Parameters:
         df: LIANA dataframe
         value_col: column to use as values (e.g. 'lr_means', 'scaled_weight')
         fill_value: value to fill missing sample/feature combinations (default: NaN)
-    
+
     Returns:
         DataFrame with samples as rows and <ligand_receptor>.<source-target> as columns
     """
@@ -45,7 +45,7 @@ def pivot_liana_to_feature_table(
             n_after = df.shape[0]
             print(f"Filtered by p-value threshold {filter_by_pval_threshold}: kept {n_after}/{n_before} interactions")
             df = df.drop(columns=["ref_pvalue"])
-    
+
     # Pivot to sample x feature table
 
     result = df.pivot(

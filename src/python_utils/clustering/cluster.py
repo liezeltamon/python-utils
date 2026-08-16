@@ -32,7 +32,7 @@ def cluster_cells(
 ):
     """
     Cluster cells based on marker expression and generate comprehensive visualizations.
-    
+
     Parameters:
     -----------
     data : pandas.DataFrame
@@ -67,7 +67,7 @@ def cluster_cells(
         Range of k values to test. If None, uses range(2, 11)
     random_state : int, default=42
         Random state for reproducibility
-    
+
     Returns:
     --------
     results : dict
@@ -77,33 +77,33 @@ def cluster_cells(
         - 'metrics': Dictionary of clustering quality metrics for each method
         - 'models': Dictionary of fitted clustering models
     """
-    
+
     # Create output directory
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    
+
     # Validate inputs
     available_methods = ['kmeans', 'hierarchical', 'dbscan', 'gmm']
     for method in methods:
         if method not in available_methods:
             raise ValueError(f"Method '{method}' not recognized. Available: {available_methods}")
-    
+
     # Check markers exist in data
     missing_markers = [m for m in markers if m not in data.columns]
     if missing_markers:
         raise ValueError(f"Markers not found in data: {missing_markers}")
-    
+
     # Prepare clustering data
     clustering_data = data[markers].copy()
-    
+
     # Remove NaN and infinite values
     print(f"Original data shape: {clustering_data.shape}")
     print(f"NaN values: {clustering_data.isna().sum().sum()}")
     print(f"Infinite values: {np.isinf(clustering_data).sum().sum()}")
-    
+
     clustering_data = clustering_data.replace([np.inf, -np.inf], np.nan).dropna()
     print(f"Cleaned data shape: {clustering_data.shape}")
     print(f"Markers used: {markers}\n")
-    
+
     # Initialize results dictionary
     results = {
         'data': clustering_data.copy(),
@@ -111,11 +111,11 @@ def cluster_cells(
         'metrics': {},
         'models': {}
     }
-    
+
     # Set k_range for optimization
     if k_range is None:
         k_range = range(2, 11)
-    
+
     # ========================================================================
     # K-means Clustering
     # ========================================================================
@@ -123,46 +123,46 @@ def cluster_cells(
         print("="*80)
         print("K-MEANS CLUSTERING")
         print("="*80)
-        
+
         if optimize_k and len(markers) <= 10:  # Only optimize for reasonable dimensions
             print("Optimizing number of clusters...")
             inertias = []
             silhouette_scores = []
-            
+
             for k in k_range:
                 kmeans = KMeans(n_clusters=k, random_state=random_state, n_init=10)
                 labels = kmeans.fit_predict(clustering_data[markers])
                 inertias.append(kmeans.inertia_)
                 silhouette_scores.append(silhouette_score(clustering_data[markers], labels))
-            
+
             # Plot optimization curves
             fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-            
+
             axes[0].plot(k_range, inertias, 'bo-', linewidth=2, markersize=8)
             axes[0].set_xlabel('Number of Clusters (k)', fontsize=12)
             axes[0].set_ylabel('Inertia', fontsize=12)
             axes[0].set_title('Elbow Method for Optimal k', fontsize=14, fontweight='bold')
             axes[0].grid(True, alpha=0.3)
-            
+
             axes[1].plot(k_range, silhouette_scores, 'ro-', linewidth=2, markersize=8)
             axes[1].set_xlabel('Number of Clusters (k)', fontsize=12)
             axes[1].set_ylabel('Silhouette Score', fontsize=12)
             axes[1].set_title('Silhouette Score vs Number of Clusters', fontsize=14, fontweight='bold')
             axes[1].grid(True, alpha=0.3)
-            
+
             plt.tight_layout()
             for fmt in plot_formats:
                 plt.savefig(f"{out_dir}/kmeans_optimization.{fmt}", dpi=dpi, bbox_inches='tight')
             plt.show()
-        
+
         # Perform final clustering
         print(f"Performing K-means with k={n_clusters}")
         kmeans_model = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=20)
         kmeans_labels = kmeans_model.fit_predict(clustering_data[markers])
-        
+
         clustering_data['kmeans'] = kmeans_labels
         results['models']['kmeans'] = kmeans_model
-        
+
         # Calculate metrics
         results['metrics']['kmeans'] = {
             'silhouette': silhouette_score(clustering_data[markers], kmeans_labels),
@@ -170,13 +170,13 @@ def cluster_cells(
             'calinski_harabasz': calinski_harabasz_score(clustering_data[markers], kmeans_labels),
             'inertia': kmeans_model.inertia_
         }
-        
+
         print(f"Cluster distribution:\n{pd.Series(kmeans_labels).value_counts().sort_index()}\n")
         print(f"Metrics:")
         for metric, value in results['metrics']['kmeans'].items():
             print(f"  {metric}: {value:.4f}")
         print()
-    
+
     # ========================================================================
     # Hierarchical Clustering
     # ========================================================================
@@ -184,10 +184,10 @@ def cluster_cells(
         print("="*80)
         print("HIERARCHICAL CLUSTERING")
         print("="*80)
-        
+
         # Compute linkage matrix
         linkage_matrix = linkage(clustering_data[markers], method='ward')
-        
+
         # Create dendrogram
         plt.figure(figsize=(12, 6))
         dendrogram(linkage_matrix, no_labels=True, color_threshold=0)
@@ -198,26 +198,26 @@ def cluster_cells(
         for fmt in plot_formats:
             plt.savefig(f"{out_dir}/hierarchical_dendrogram.{fmt}", dpi=dpi, bbox_inches='tight')
         plt.show()
-        
+
         # Cut tree to get clusters
         hierarchical_labels = fcluster(linkage_matrix, t=n_clusters, criterion='maxclust') - 1
         clustering_data['hierarchical'] = hierarchical_labels
-        
+
         results['models']['hierarchical'] = linkage_matrix
-        
+
         # Calculate metrics
         results['metrics']['hierarchical'] = {
             'silhouette': silhouette_score(clustering_data[markers], hierarchical_labels),
             'davies_bouldin': davies_bouldin_score(clustering_data[markers], hierarchical_labels),
             'calinski_harabasz': calinski_harabasz_score(clustering_data[markers], hierarchical_labels)
         }
-        
+
         print(f"Cluster distribution:\n{pd.Series(hierarchical_labels).value_counts().sort_index()}\n")
         print(f"Metrics:")
         for metric, value in results['metrics']['hierarchical'].items():
             print(f"  {metric}: {value:.4f}")
         print()
-    
+
     # ========================================================================
     # DBSCAN Clustering
     # ========================================================================
@@ -225,13 +225,13 @@ def cluster_cells(
         print("="*80)
         print("DBSCAN CLUSTERING")
         print("="*80)
-        
+
         dbscan_model = DBSCAN(eps=dbscan_eps, min_samples=dbscan_min_samples)
         dbscan_labels = dbscan_model.fit_predict(clustering_data[markers])
-        
+
         clustering_data['dbscan'] = dbscan_labels
         results['models']['dbscan'] = dbscan_model
-        
+
         # Calculate metrics (excluding noise points labeled as -1)
         if len(np.unique(dbscan_labels)) > 1 and -1 not in np.unique(dbscan_labels):
             results['metrics']['dbscan'] = {
@@ -256,13 +256,13 @@ def cluster_cells(
                     'n_clusters': len(np.unique(dbscan_labels[dbscan_labels != -1])),
                     'n_noise': np.sum(dbscan_labels == -1)
                 }
-        
+
         print(f"Cluster distribution:\n{pd.Series(dbscan_labels).value_counts().sort_index()}\n")
         print(f"Metrics:")
         for metric, value in results['metrics']['dbscan'].items():
             print(f"  {metric}: {value}")
         print()
-    
+
     # ========================================================================
     # Gaussian Mixture Model
     # ========================================================================
@@ -270,17 +270,17 @@ def cluster_cells(
         print("="*80)
         print("GAUSSIAN MIXTURE MODEL")
         print("="*80)
-        
+
         gmm_model = GaussianMixture(
-            n_components=n_clusters, 
+            n_components=n_clusters,
             covariance_type=gmm_covariance_type,
             random_state=random_state
         )
         gmm_labels = gmm_model.fit_predict(clustering_data[markers])
-        
+
         clustering_data['gmm'] = gmm_labels
         results['models']['gmm'] = gmm_model
-        
+
         # Calculate metrics
         results['metrics']['gmm'] = {
             'silhouette': silhouette_score(clustering_data[markers], gmm_labels),
@@ -289,153 +289,153 @@ def cluster_cells(
             'bic': gmm_model.bic(clustering_data[markers]),
             'aic': gmm_model.aic(clustering_data[markers])
         }
-        
+
         print(f"Cluster distribution:\n{pd.Series(gmm_labels).value_counts().sort_index()}\n")
         print(f"Metrics:")
         for metric, value in results['metrics']['gmm'].items():
             print(f"  {metric}: {value:.4f}")
         print()
-    
+
     # ========================================================================
     # Generate Visualizations
     # ========================================================================
     print("="*80)
     print("GENERATING VISUALIZATIONS")
     print("="*80)
-    
+
     # 3D Scatter Plots (if 3 markers)
     if len(markers) == 3:
         print("Creating 3D scatter plots...")
         n_methods = len(methods)
         ncols = min(3, n_methods)
         nrows = int(np.ceil(n_methods / ncols))
-        
+
         fig = plt.figure(figsize=(ncols * 6, nrows * 5))
-        
+
         for idx, method in enumerate(methods):
             ax = fig.add_subplot(nrows, ncols, idx + 1, projection='3d')
-            
+
             scatter = ax.scatter(
-                clustering_data[markers[0]], 
-                clustering_data[markers[1]], 
+                clustering_data[markers[0]],
+                clustering_data[markers[1]],
                 clustering_data[markers[2]],
-                c=clustering_data[method], 
-                cmap='tab10', 
-                alpha=0.6, 
+                c=clustering_data[method],
+                cmap='tab10',
+                alpha=0.6,
                 s=10
             )
-            
+
             ax.set_xlabel(markers[0], fontsize=10)
             ax.set_ylabel(markers[1], fontsize=10)
             ax.set_zlabel(markers[2], fontsize=10)
             ax.set_title(f'{method.upper()} Clustering', fontsize=12, fontweight='bold')
             plt.colorbar(scatter, ax=ax, label='Cluster', shrink=0.8)
-        
+
         plt.tight_layout()
         for fmt in plot_formats:
             plt.savefig(f"{out_dir}/3d_scatter_all_methods.{fmt}", dpi=dpi, bbox_inches='tight')
         plt.show()
-    
+
     # 2D Pairwise Scatter Plots
     print("Creating 2D pairwise scatter plots...")
     if len(markers) >= 2:
         # Generate all unique pairs
         from itertools import combinations
         marker_pairs = list(combinations(markers, 2))
-        
+
         n_methods = len(methods)
         n_pairs = len(marker_pairs)
-        
+
         fig, axes = plt.subplots(n_methods, n_pairs, figsize=figsize_2d)
-        
+
         # Handle case of single method or single pair
         if n_methods == 1:
             axes = axes.reshape(1, -1)
         if n_pairs == 1:
             axes = axes.reshape(-1, 1)
-        
+
         for method_idx, method in enumerate(methods):
             for pair_idx, (m1, m2) in enumerate(marker_pairs):
                 ax = axes[method_idx, pair_idx]
-                
+
                 scatter = ax.scatter(
-                    clustering_data[m1], 
-                    clustering_data[m2], 
-                    c=clustering_data[method], 
-                    cmap='tab10', 
-                    alpha=0.5, 
+                    clustering_data[m1],
+                    clustering_data[m2],
+                    c=clustering_data[method],
+                    cmap='tab10',
+                    alpha=0.5,
                     s=5
                 )
-                
+
                 ax.set_xlabel(m1, fontsize=10)
                 ax.set_ylabel(m2, fontsize=10)
-                
+
                 if pair_idx == 0:
                     ax.set_ylabel(f"{method.upper()}\n{m2}", fontsize=10, fontweight='bold')
-                
+
                 if method_idx == 0:
                     ax.set_title(f'{m1} vs {m2}', fontsize=11, fontweight='bold')
-        
+
         plt.tight_layout()
         for fmt in plot_formats:
             plt.savefig(f"{out_dir}/2d_scatter_pairwise.{fmt}", dpi=dpi, bbox_inches='tight')
         plt.show()
-    
+
     # ========================================================================
     # Cluster Profile Heatmaps
     # ========================================================================
     print("Creating cluster profile heatmaps...")
-    
+
     n_methods = len(methods)
     ncols = min(3, n_methods)
     nrows = int(np.ceil(n_methods / ncols))
-    
+
     fig, axes = plt.subplots(nrows, ncols, figsize=(ncols * 5, nrows * 5))
-    
+
     if n_methods == 1:
         axes = [axes]
     else:
         axes = axes.flatten()
-    
+
     for idx, method in enumerate(methods):
         # Calculate cluster means
         cluster_means = clustering_data.groupby(method)[markers].mean()
         results['cluster_profiles'][method] = cluster_means
-        
+
         # Create heatmap
         sns.heatmap(
-            cluster_means.T, 
-            annot=True, 
-            fmt='.2f', 
-            cmap='RdBu_r', 
-            center=0, 
+            cluster_means.T,
+            annot=True,
+            fmt='.2f',
+            cmap='RdBu_r',
+            center=0,
             ax=axes[idx],
             cbar_kws={'label': 'Expression (Z-score)'},
             linewidths=0.5,
             linecolor='gray'
         )
-        
+
         axes[idx].set_title(f'{method.upper()} Cluster Profiles', fontsize=12, fontweight='bold')
         axes[idx].set_xlabel('Cluster', fontsize=11)
         axes[idx].set_ylabel('Marker', fontsize=11)
-    
+
     # Hide unused subplots
     for idx in range(n_methods, len(axes)):
         axes[idx].axis('off')
-    
+
     plt.tight_layout()
     for fmt in plot_formats:
         plt.savefig(f"{out_dir}/cluster_profiles_heatmap.{fmt}", dpi=dpi, bbox_inches='tight')
     plt.show()
-    
+
     # ========================================================================
     # Save Results
     # ========================================================================
     print("Saving results...")
-    
+
     # Save cluster assignments
     clustering_data.to_csv(f"{out_dir}/cluster_assignments.csv", index=True)
-    
+
     # Save cluster profiles
     with open(f"{out_dir}/cluster_profiles.txt", 'w') as f:
         for method in methods:
@@ -444,7 +444,7 @@ def cluster_cells(
             f.write(f"{'='*80}\n\n")
             f.write(results['cluster_profiles'][method].to_string())
             f.write("\n\n")
-    
+
     # Save metrics
     with open(f"{out_dir}/clustering_metrics.txt", 'w') as f:
         for method in methods:
@@ -454,7 +454,7 @@ def cluster_cells(
             for metric, value in results['metrics'][method].items():
                 f.write(f"{metric}: {value}\n")
             f.write("\n")
-    
+
     # Save summary
     with open(f"{out_dir}/clustering_summary.txt", 'w') as f:
         f.write(f"CLUSTERING SUMMARY\n")
@@ -463,17 +463,17 @@ def cluster_cells(
         f.write(f"Markers used: {', '.join(markers)}\n")
         f.write(f"Methods used: {', '.join(methods)}\n")
         f.write(f"Number of clusters: {n_clusters}\n\n")
-        
+
         for method in methods:
             f.write(f"\n{method.upper()}:\n")
             f.write(f"  Cluster sizes: {clustering_data[method].value_counts().sort_index().to_dict()}\n")
-    
+
     print(f"\nAll results saved to: {out_dir}/")
     print("="*80)
-    
+
     # Update results with final data
     results['data'] = clustering_data
-    
+
     return results
 
 

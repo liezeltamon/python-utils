@@ -48,11 +48,11 @@ def _single_pair_distance(s1: str, s2: str, metric: str) -> Optional[float]:
             # Hamming and identity require equal-length strings; signal downstream to skip.
             return None
         return float(sum(c1 != c2 for c1, c2 in zip(s1, s2)))
-        
+
     elif metric == "levenshtein":
         # Levenshtein handles unequal lengths by definition.
         return float(Levenshtein.distance(s1, s2))
-            
+
     else:
         raise ValueError(f"Unknown distance metric: {metric}.")
 
@@ -99,7 +99,7 @@ def _calculate_all_distances(
             between_dists.append(d)
 
     between_dists = np.array(between_dists, dtype=float)
-    
+
     return within_dists, between_dists
 
 def plot_distance_distributions(
@@ -379,10 +379,10 @@ def build_sequence_graph_by_clone(
         si = seqs[i]
         for j in range(i + 1, n):
             sj = seqs[j]
-            
+
             # Rely on _single_pair_distance to handle metric-specific constraints (e.g., Hamming length check)
             d = _single_pair_distance(si, sj, metric=metric)
-            
+
             # Check for d is not None to handle cases like Hamming length mismatch
             if d is not None and d <= max_distance:
                 g.add_edge(vertices[i], vertices[j])
@@ -685,20 +685,20 @@ if __name__ == "__main__":
     # Define parameters for testing
     TEST_METRIC = "levenshtein"
     TEST_MAX_DISTANCE = 1
-    
+
     # Simulated sequences demonstrating point mutations and indels (Levenshtein distance)
     sim_sequences = [
         # --- Clone A (Point Mutation) ---
         "ACGTTGCAAA",  # cloneA_seq1 (L=0)
         "ACGTTGCAAA",  # cloneA_seq1 (L=0)
         "ACGTTGCAAT",  # cloneA_seq2 (L=1 to seq1: 1 substitution) -> CONNECTED
-        
+
         # --- Clone B (Deletion) ---
         "CCCCCCCCCC",  # cloneB_seq1 (10bp)
         "CCCCCCCCC",   # cloneB_seq2 (9bp) - L=1 (1 deletion) -> CONNECTED
 
         # --- Clone C (Insertion) ---
-        "GGGGGGGGGG",  # cloneC_seq1 (10bp) 
+        "GGGGGGGGGG",  # cloneC_seq1 (10bp)
         "GGGGGGGGGGX", # cloneC_seq2 (11bp) - L=1 (1 insertion) -> CONNECTED
 
         # --- Clone D (Leading Deletion) ---
@@ -714,31 +714,31 @@ if __name__ == "__main__":
     ]
 
     sim_clone_id = [
-        "cloneA", "cloneA", "cloneA", 
-        "cloneB", "cloneB", 
-        "cloneC", "cloneC", 
-        "cloneD", "cloneD", 
+        "cloneA", "cloneA", "cloneA",
+        "cloneB", "cloneB",
+        "cloneC", "cloneC",
+        "cloneD", "cloneD",
         "cloneE", "cloneE",
-        "cloneF", 
+        "cloneF",
     ]
 
     # Categorical metadata (e.g., Sample ID)
     sim_sample_id = [
-        "S1", "S2", "S2", 
-        "S1", "S2", 
-        "S1", "S3", 
-        "S2", "S3", 
+        "S1", "S2", "S2",
+        "S1", "S2",
+        "S1", "S3",
+        "S2", "S3",
         "S3", "S1",
         "S2",
     ]
 
     # Numeric metadata (e.g., UMI Count, normalized)
     sim_numeric = [
-        0.2, 0.3, 0.25, 
-        0.4, 0.45, 
-        0.8, 0.85, 
-        0.1, 0.15, 
-        0.3, 0.35, 
+        0.2, 0.3, 0.25,
+        0.4, 0.45,
+        0.8, 0.85,
+        0.1, 0.15,
+        0.3, 0.35,
         0.5,
     ]
 
@@ -751,7 +751,7 @@ if __name__ == "__main__":
 
     print("--- Simulated Data ---")
     print(df_sim)
-    
+
     out_dir = "."
 
     # 1) Distance QC Plot
@@ -777,13 +777,13 @@ if __name__ == "__main__":
         clone_col="clone_id",
         max_distance=TEST_MAX_DISTANCE,
         collapse_identical=True,
-        meta_col="sample_id", 
+        meta_col="sample_id",
         top_n_clones=None,
         metric=TEST_METRIC,
     )
 
     print(f"Graph built: Vertices: {g.num_vertices()}, Edges: {g.num_edges()}")
-    
+
     draw_graph_by_clone(
         g,
         out_path=os.path.join(out_dir, "sim_graph_by_clone.png"),
