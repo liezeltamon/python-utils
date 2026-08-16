@@ -4,7 +4,7 @@ import gpboost as gpb
 import pandas as pd
 from statsmodels.datasets import grunfeld
 
-from python_utils.linear_modelling.gpboost import fit_lmm
+from linear_modelling.gpboost import fit_lmm
 
 
 def main():

@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.stats import gaussian_kde
 
-from ..distribution_testing.cutoffs import (
+from distribution_testing.cutoffs import (
     gmm_cutoff,
     quantile_cutoff,
     valley_cutoff,
